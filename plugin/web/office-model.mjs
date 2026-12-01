@@ -185,3 +185,42 @@ export function deriveOffice(snapshot, options = {}) {
     },
   };
 }
+
+/** Mission Control is a projection of visible actors, not a second state model.
+ * Edges exist only for observed parent keys within the same visible session.
+ * A hidden/missing parent is explicitly labelled; cycles are isolated.
+ */
+export function buildMissionGroups(actors = []) {
+  const sessions = new Map();
+  for (const actor of actors) {
+    if (!actor?.key || !actor.sessionId) continue;
+    if (!sessions.has(actor.sessionId)) sessions.set(actor.sessionId, { id: actor.sessionId, project: actor.project, members: new Map() });
+    sessions.get(actor.sessionId).members.set(actor.key, actor);
+  }
+  const groups = [];
+  for (const session of sessions.values()) {
+    const ordered = [...session.members.values()].sort((a,b) => (a.seat ?? 0) - (b.seat ?? 0) || a.key.localeCompare(b.key));
+    const parents = new Map(ordered.map(a => [a.key, session.members.has(a.parentKey) && a.parentKey !== a.key ? a.parentKey : null]));
+    const cyclic = new Set();
+    for (const actor of ordered) {
+      const chain = new Map();
+      let key = actor.key;
+      while (key) {
+        if (chain.has(key)) { for (const [id,index] of chain) if (index >= chain.get(key)) cyclic.add(id); break; }
+        chain.set(key,chain.size); key = parents.get(key);
+      }
+      if (actor.parentKey === actor.key) cyclic.add(actor.key);
+    }
+    for (const key of cyclic) parents.set(key,null);
+    const depth = key => { let d=0; while(parents.get(key)){ d++; key=parents.get(key); } return d; };
+    const levels=[];const edges=[];
+    for(const actor of ordered){
+      const parent=parents.get(actor.key),level=depth(actor.key);
+      const relation=cyclic.has(actor.key)?'cycle':parent?'linked':(actor.parentId||actor.parentKey)?'unavailable':'root';
+      (levels[level]??=[]).push({ key:actor.key,relation });
+      if(parent)edges.push({from:parent,to:actor.key});
+    }
+    groups.push({id:session.id,project:session.project,levels,edges,seat:ordered[0]?.seat??0,count:ordered.length});
+  }
+  return groups.sort((a,b)=>a.seat-b.seat||a.id.localeCompare(b.id));
+}

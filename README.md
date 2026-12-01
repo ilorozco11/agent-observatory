@@ -198,3 +198,7 @@ License: MIT.
 This repository contains application source and **synthetic, labelled demo data only**. No real agent transcripts, workspace exports, personal profiles, credentials or local runtime journals should be committed. The application writes live observations to `~/.claude/agent-observatory` on each user's own machine; this folder must remain private. Metadata collected at runtime may contain private project/task names and paths, even though the example files in this repository are fictitious.
 
 Before submitting a PR, run `npm run privacy-check`, `npm run check` and `npm test`. The automated privacy check detects common secret formats and machine-specific paths but **cannot guarantee that sensitive information is absent**; review demo text, screenshots, logs, diffs and Git history manually before publishing. If a real credential was ever committed, revoke or rotate it, then remove it from repository history; simply deleting it from the latest commit is not sufficient.
+
+### Mission Control office view
+
+Office now defaults to a session-grouped agent hierarchy with observed parent links, activity pulses, an attention shortcut and the same agent inspector. Select **Pixel** to return to the existing illustrated office. Both views share filters, selection, status semantics and replay; no new orchestration or agent permissions are introduced. See [Mission Control office](docs/office-mission-control.md) for the design and verification scope.

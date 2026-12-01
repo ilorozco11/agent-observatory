@@ -28,7 +28,7 @@ const [officeHTML, officeCSS, officeApp, officeModel, scene] = await Promise.all
 const modelInline = officeModel.replace(/^export\s+(?=(?:function|const|let|class)\b)/gm, '');
 const appInline = officeApp.replace(/^import\s+\{[^}]+\}\s+from\s+['"]\.\/office-model\.mjs['"];?\s*$/m, '');
 if (/^\s*(?:import|export)\s/m.test(modelInline + '\n' + appInline)) throw new Error('Unsupported module import/export in office preview');
-const moduleSource = `const { deriveOffice } = (() => {\n${modelInline}\nreturn { deriveOffice };\n})();\n${appInline}`;
+const moduleSource = `const { deriveOffice, buildMissionGroups } = (() => {\n${modelInline}\nreturn { deriveOffice, buildMissionGroups };\n})();\n${appInline}`;
 const syntax = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: moduleSource, encoding: 'utf8' });
 if (syntax.status !== 0) throw new Error(syntax.stderr);
 const frames = createOfficeDemoFrames();
