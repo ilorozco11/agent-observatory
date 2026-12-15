@@ -1,46 +1,76 @@
-# Agent Observatory data contract (v1)
+# Snapshot API, version 1
 
-`GET /api/state` returns a snapshot. `GET /api/events` is an SSE stream with event `snapshot` and the same JSON. Demo is explicit: `?demo=1` returns labelled sample data. Missing metrics are `null`, never invented zeroes. Times are ISO UTC; display in the browser's locale/timezone. All filters apply to counts, rows and timeline together.
+The [local server](../plugin/scripts/server.mjs) exposes read-only HTTP endpoints on `127.0.0.1:47831` by default. The native pane, dashboard, office, and Studio consume the same snapshot format. [Replay Lab](studio-replay.md) uses a different file format.
 
-```js
+## Endpoints
+
+| Request | Response |
+| --- | --- |
+| `GET /api/health` | Service name, package version, and server mode (`live` or `demo`). The mode describes the process, not an individual tab. |
+| `GET /api/state` | One JSON snapshot. |
+| `GET /api/events` | Server-sent events (SSE). A `snapshot` event contains the full state on connection and then approximately every two seconds. |
+| `GET /api/events?transport=shared` | In live mode, an initial snapshot followed by changed snapshots and named `heartbeat` events. See [stream behavior](studio-performance.md). |
+| `GET /api/office-demo` | Synthetic office replay only. The object has `mode: "demo"` and a `frames` array. Each frame contains `id`, `label`, and `snapshot`. |
+
+Add `?demo=1` to the state or events endpoint for labeled synthetic data. A server started with `--demo` always serves sample data for those endpoints. Demo streams use the two-second schedule even when the shared transport is requested. Neither path writes samples to the live journal.
+
+The server accepts only `GET` and `HEAD`, checks the local host and port, and rejects an unexpected `Origin` if present. It does not authenticate local users. Do not expose the server outside the machine.
+
+## Snapshot structure
+
+A live server with no observations can return this shape:
+
+```json
 {
-  schemaVersion: 1,
-  generatedAt: '2026-11-23T08:00:00.000Z',
-  source: { mode: 'live', connected: true, latestEventAt: null, staleAfterMs: 90000, warnings: [] },
-  sessions: [{
-    id: 'session-id', project: 'sample-app', cwd: '~/projects/sample-app',
-    status: 'running', // running | waiting | idle | completed | error | unknown
-    startedAt: '...', lastEventAt: '...', endedAt: null,
-    model: null, contextPercent: null, rateLimits: [], costUsd: null,
-    costEstimated: null, costIncomplete: null,
-    tokens: { input: null, output: null, cacheRead: null, cacheWrite: null },
-    agents: [{
-      id: 'agent-id', parentId: null, name: 'Coordinator', type: 'main', task: null,
-      status: 'running', startedAt: '...', lastEventAt: '...', endedAt: null,
-      model: null, costUsd: null, costEstimated: null, costIncomplete: null,
-      tokens: { input: null, output: null, cacheRead: null, cacheWrite: null },
-      toolCalls: 0, errors: 0, files: [],
-      modelActivity: null, // v0.2 additive field; see below
-      tools: [{ id: 'tool-id', name: 'Read', status: 'success', startedAt: '...', endedAt: '...', durationMs: 24, summary: 'src/dashboard.tsx' }],
-      events: [{ id: 'evt-id', type: 'tool.end', timestamp: '...', agentId: 'agent-id', title: 'Read completed', detail: 'src/dashboard.tsx', status: 'success' }]
-    }],
-    tasks: [{ id: '1', subject: 'Check dashboard', status: 'in_progress', owner: null, blockedBy: [] }],
-    events: []
-  }]
+  "schemaVersion": 1,
+  "generatedAt": "2026-11-23T08:00:00.000Z",
+  "source": {
+    "mode": "live",
+    "connected": true,
+    "latestEventAt": null,
+    "staleAfterMs": 90000,
+    "warnings": []
+  },
+  "sessions": []
 }
 ```
 
-Events persisted by collector are normalized, compact, no raw tool bodies, prompts, environment or credentials. Unknown parent links stay null; never guess a parent. Per-agent token counts are exact reported totals or null; never sum a session's inclusive usage into child counts. `completed` means a lifecycle ended, not tests passed. `waiting` means an observed permission/input wait. Event inactivity alone is displayed as stale, not a failure verdict.
+Timestamps are ISO 8601 strings in UTC. Display them in the viewer's local time zone. `generatedAt` identifies the snapshot, not the last agent activity. Use `source.latestEventAt` for the latest accepted observation and `agent.lastEventAt` for an individual agent. Unavailable metrics are `null`; zero is a reported or counted value.
 
-`costEstimated` labels a reported estimate; `costIncomplete` labels partial pricing, if provided. Explicit `costUsd: null` clears an earlier known value. The native collector sets cost to null when Claude reports substituted/unknown model pricing. Session usage is displayed as session usage, never assigned to a selected child's cost.
+| Record | Fields and meaning |
+| --- | --- |
+| Session | `id`, `project`, `cwd`, `status`, `startedAt`, `lastEventAt`, `endedAt`, `model`, usage, `agents`, `tasks`, and `events`. The main agent determines project and working directory; children may use other worktrees. |
+| Agent | `id`, `parentId`, `name`, `type`, `task`, lifecycle timestamps and status, `model`, usage, `toolCalls`, `errors`, `files`, `tools`, `events`, and `modelActivity`. |
+| Task | `id`, `subject`, `status`, `owner`, `blockedBy`. Deleted tasks are omitted; a missing dependency is not proof of completion. |
+| Tool | `id`, `name`, `status`, `startedAt`, `endedAt`, `durationMs`, `summary`. An unmatched result can have no start. |
+| Event | `id`, `type`, `timestamp`, `agentId`, `title`, `detail`, `status`, and, for tool events, `toolId` when available. Session-level usage has no agent ID. |
 
-Since 0.2, `model.start` and `model.end` carry sessionId, agentId, requestId, timestamp and optional model. The original observed timestamp is preserved across asynchronous process writes. `agent.modelActivity` stays null until observed, then has `{requestId,startedAt,endedAt,lastEventAt,model,active,activeCount}`. Overlapping requests remain separate; lifecycle boundaries suppress orphan starts. No prompt, streamed content or thought text enters this field. Office presentation can use a newer observed model request over an older idle/error phase without changing the stored lifecycle status.
+Treat each snapshot as a replacement, not a sequence of increments. The [reducer](../plugin/lib/model.mjs) deduplicates event IDs within each session and processes observations in timestamp order. Events appear newest first. A session's event history and an agent's event history can contain the same observation. Do not count it twice.
 
-`GET /api/office-demo` returns `{mode:'demo',frames:[{id,label,snapshot}]}`. This endpoint is synthetic only and never changes the live journal. Office uses the same `/api/state` and `/api/events` for real data.
+## Identity and lifecycle
 
-Web assets live in `plugin/web/`; shared data code in `plugin/lib/`; CLI/server in `plugin/scripts/`. `AGENT_OBSERVATORY_HOME` defaults to `~/.claude/agent-observatory`; server binds only `127.0.0.1` at `47831`. Node 22+; no package install or external runtime dependencies.
+- Identify an agent by `(session.id, agent.id)`. The coordinator uses `main`. A parent link belongs to the same session. A classic hook with no parent leaves the relationship unknown. The native `agent.spawn` adapter uses `main` when its host contract omits `parentAgentId`. Never guess from an agent name, tool, or timestamp.
+- Session and agent states are `running`, `waiting`, `idle`, `completed`, `error`, and `unknown`. Waiting requires a recorded signal. Completion means the lifecycle ended, not that the work passed review. If a session ends without a final result for a child, that child can have `endedAt` with status `unknown`.
+- Staleness and transport failure are display conditions, not lifecycle states. A `heartbeat` has an empty JSON object as its payload. A `source-error` indicates that the server could not read the source. Neither is agent activity.
 
-Tool events may expose additive `toolId`, the same observed identifier as
-`agent.tools[].id`. Match within session and agent only. When the hook did
-not provide an identifier, the event and its single tool record use the
-same event ID; never infer a pair from timestamps, command or tool name.
+## Tool identity and outcomes
+
+Match `event.toolId` to `agent.tools[].id` within the same session and agent. When Claude Code provides `tool_use_id`, the [collector](../plugin/lib/ingest.mjs) uses it. Otherwise it creates a separate identifier for each observation. If an older normalized record has no tool identifier, the reducer falls back to the event ID. This keeps the observation linked to its own tool record without inventing a start–finish pair.
+
+Tool statuses are `running`, `success`, `error`, `denied`, `cancelled`, and `unknown`. The error counter includes errors and denials, not cancellations. A turn interruption can leave a tool outcome unknown; a late result may resolve that call without reopening the turn. Tool success describes the tool response, not a test verdict.
+
+## Model activity and usage
+
+`model.start` and `model.end` use an observed timestamp, session ID, agent ID, request ID, and optional model. Asynchronous writes can arrive out of order. The reducer tracks overlapping requests independently and suppresses orphan starts across lifecycle boundaries.
+
+`agent.modelActivity` is `null` until a request is observed. It then exposes `requestId`, `startedAt`, `endedAt`, `lastEventAt`, `model`, `active`, and `activeCount`. The displayed request is the most recently started active request, or the most recently observed request when none is active. These fields contain no streamed content or internal reasoning.
+
+- Both agents and sessions can report `tokens` (`input`, `output`, `cacheRead`, `cacheWrite`), `costUsd`, `costEstimated`, and `costIncomplete`. Usage updates are totals for their scope, not deltas. Never assign session totals to a child.
+- Only the session reports `contextPercent` and `rateLimits`. A limit can include `kind`, `percentUsed`, and `resetsAt`. Context occupancy is not cumulative token consumption.
+- An explicit `costUsd: null` clears a previous value. The native adapter suppresses cost when model pricing is unknown. An estimate is not an invoice.
+
+## Retention and partial results
+
+The [journal reader](../plugin/lib/storage.mjs) considers the 100 most recently modified journals and reads up to the last 8 MiB of each. The reducer returns up to 50 recently active sessions, 240 events per session and per agent, 120 tools per agent, and 200 file entries per agent. Tool totals can exceed the number of retained tool rows. Review `source.warnings` before treating counts as complete.
+
+The [transcript reader](../plugin/lib/transcript.mjs) uses hashed message IDs to avoid counting repeated content blocks twice. Ordinary reads are throttled to one per 2.5 seconds per cache and capped at 8 MiB. `Stop`, `SubagentStop`, and `SessionEnd` allow up to 64 MiB per read. Large or incompatible transcripts can leave usage unavailable. See [privacy and configuration](../README.md#configuration-and-privacy) for the storage location and opt-out.

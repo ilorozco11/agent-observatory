@@ -1,34 +1,36 @@
-# Pixel Studio — Office UI refactor
+# Pixel: follow agents across the office
 
-## Design intent
+Choose **Pixel** in the [virtual office](virtual-office.md) to see each agent at a workstation. Unlike the [Mission hierarchy](office-mission-control.md), this view emphasizes the type of activity rather than who delegated it.
 
-A map-first, read-only workspace for a technical lead who reviews and supervises agents. A restrained monochrome control shell surrounds original warm, top-down pixel artwork. The six observed activity zones and their existing seat coordinates remain unchanged. The waiting room is identified as the technical lead's attention desk; it is not an approval or orchestration feature.
+## Read the floor plan
 
-- New original SVG floor plan, furniture, and deterministic pixel avatars; no external image or sprite dependencies.
-- Explicit textual status, focused/selected state, error/waiting pin distinction, readable inspector and roster.
-- Connection information remains visible at all supported viewport widths. Narrow screens use a local map scroll area and a stacked inspector.
-- The bubble is a short preview of observed activity; the full text remains in the inspector and accessible agent label. Roster includes state even for overflow agents.
-- Light/dark UI keeps the map's artwork palette. Reduced motion remains respected.
+Open the [Pixel replay](http://127.0.0.1:47831/office?demo=1&view=pixel) on a running server. Pause the replay, select a character, and step forward. The avatar stays recognizable as its activity changes.
 
-## Scope and verification
+- **Desk, library, terminal, and coordination board** represent model requests or edits, reading, tool use, and delegation. See the [phase table](virtual-office.md#interpret-activity) for the exact mapping.
+- **Waiting area** marks requests for input and reported errors with distinct symbols. Resolve permission requests in Claude Code; selecting an agent only opens its inspector.
+- **Lounge** separates idle, ended, and unknown states with text labels.
 
-Only presentation files (office.html, office.css, office.js, office-scene.svg), documentation, and the rebuilt office preview changed. No change to collector, SSE, API contracts, phase mapping, stable agent identity, seat assignment, capacity, replay data, tool history, permissions, or dashboard business logic. Motion still illustrates transitions; it is not collision-aware pathfinding. Nothing is inferred from the room art.
+The activity bubble is a short preview. The inspector and accessible agent label provide more context. The roster retains agents outside the 12-character map limit. A walk between rooms illustrates a phase change, not a physical location, precise duration, or collision-aware route.
 
-The requested Threads share URL could not be retrieved in this environment. This design is therefore an independent pixel-office interpretation, inspired by the general map-first patterns of public projects such as Agent HQ and Pixel Agents Multi, not a verified recreation of that post. All artwork in this implementation is original.
+The light and dark themes change the controls while preserving the artwork palette. On narrow screens, scroll the map within its panel and read the inspector below it. With reduced motion enabled, rely on labels and markers rather than movement.
 
-Validation: existing 63 tests pass, static consistency and privacy scans pass, 49 original HTML IDs preserved, SVG XML parsed and artwork rasterized for inspection. Preview generation embeds all assets and synthetic replay data. Browser navigation to the local HTML was blocked by environment policy, so browser interaction, responsive rendering, rendered contrast and Claude Code runtime integration remain unverified. The privacy scan is heuristic, not a guarantee.
+## Maintain the view
 
-## Apply to an existing checkout
+The [floor plan](../plugin/web/office-scene.svg) and [generated avatars](../plugin/web/office.js) are original. The design uses a fixed top-down map and six existing activity zones. A supplied Threads reference was unavailable during the design review; the layout is an independent interpretation, not a verified reproduction.
 
-The patch is based on the Office source files from the public clean v0.2.0 baseline. Apply it, run the checks and rebuild the generated preview:
+Pixel is already included in this checkout. No separate patch is required. After editing the artwork or controls, regenerate the standalone preview from the repository root:
 
 ```sh
-git apply /path/to/office-pixel-studio.patch
 npm run privacy-check
 npm run check
 npm test
 npm run preview
+```
+
+Inspect `artifacts/agent-observatory-office-preview.html` before replacing the [tracked preview](../previews/agent-observatory-office-preview.html). Use synthetic data only. To refresh the tracked file after review, run this in a POSIX shell:
+
+```sh
 cp artifacts/agent-observatory-office-preview.html previews/agent-observatory-office-preview.html
 ```
 
-For a public repository, verify author and committer identity before committing. Use a verified GitHub noreply address rather than a personal email. Do not push local agent journals or internal project data.
+The original Pixel review checked 63 Node tests, 49 HTML IDs, SVG parsing, and a rasterized copy of the artwork. Those checks alone did not validate browser interaction, contrast, or a live Claude Code session. The later [Mission review](office-mission-control.md#design-and-verification) covered switching views with sample data.
