@@ -43,7 +43,7 @@ Timestamps are ISO 8601 strings in UTC. Display them in the viewer's local time 
 | Agent | `id`, `parentId`, `name`, `type`, `task`, lifecycle timestamps and status, `model`, usage, `toolCalls`, `errors`, `files`, `tools`, `events`, and `modelActivity`. |
 | Task | `id`, `subject`, `status`, `owner`, `blockedBy`. Deleted tasks are omitted; a missing dependency is not proof of completion. |
 | Tool | `id`, `name`, `status`, `startedAt`, `endedAt`, `durationMs`, `summary`. An unmatched result can have no start. |
-| Event | `id`, `type`, `timestamp`, `agentId`, `title`, `detail`, `status`, and, for tool events, `toolId` when available. Session-level usage has no agent ID. |
+| Event | `id`, `type`, `timestamp`, `agentId`, `title`, `detail`, `status`, and a sanitized `toolId` or `requestId` for tool or model events when available. The visualizer compares these IDs only within the same session, agent, and call type. Session-level usage has no agent ID. |
 
 Treat each snapshot as a replacement, not a sequence of increments. The [reducer](../plugin/lib/model.mjs) deduplicates event IDs within each session and processes observations in timestamp order. Events appear newest first. A session's event history and an agent's event history can contain the same observation. Do not count it twice.
 

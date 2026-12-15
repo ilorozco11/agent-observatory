@@ -12,7 +12,52 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
   ].map(([deg,b,a],i)=>({a,b,theta:deg*Math.PI/180,seed:i*3.3+.075,flip:i%2===0?1:-1}));
   let paths=[],nodes=[],labels=[],dense=false,afterglow=0;
   let feeds=[],signals=[];
-  const bursts = new Map();
+  const bursts = new Map(), lanes = new Map();
+  const LINK_MS = 950;
+  // Never queue excess activity. Prefer the newest lanes and let the existing
+  // per-agent rings cover heavier bursts. No event IDs or payloads reach DOM.
+  function link(changes) {
+    const now=performance.now(), targets=new Set(), limit=dense?6:4;
+    if(!live||still||!changes.size)return targets;
+    const next=new Map();
+    for(const [lane,change] of changes){
+      if(!signals[change.chart])continue;
+      next.set(lane,{...change,launch:now});
+      targets.add(change.chart);
+      if(next.size===limit)break;
+    }
+    for(const [lane,beam] of lanes){
+      if(next.size===limit)break;
+      if(!next.has(lane)&&now-beam.launch<LINK_MS)next.set(lane,beam);
+    }
+    lanes.clear();
+    for(const [lane,beam] of next)lanes.set(lane,beam);
+    return targets;
+  }
+  function callTrails(c,spots) {
+    if(!lanes.size||still)return;
+    const now=performance.now();
+    for(const [lane,beam] of lanes){
+      const {key,chart,color,returning,roundTrip,launch}=beam;
+      const i=labels.findIndex(label=>label.key===key);
+      const target=signals[chart],t=(now-launch)/LINK_MS;
+      if(!target||i<0||labels[i].ended||labels[i].state==='stale'||t>=1){
+        lanes.delete(lane); continue;
+      }
+      // Follow the actual animated marker even if its label is hidden for
+      // collision avoidance. Anchor positions are cached outside draw().
+      const [x,y]=spots[i],u=W-2,v=target.y;
+      const a=x+(u-x)*.53,b=y+(v-y)*.14;
+      const f=roundTrip?1-Math.abs(2*t-1):returning?1-t:t, h=1-f;
+      const px=x*h*h+2*a*h*f+u*f*f,py=y*h*h+2*b*h*f+v*f*f;
+      const fade=Math.min(1,(1-t)*4);
+      c.beginPath(); c.moveTo(x,y); c.quadraticCurveTo(a,b,u,v);
+      c.strokeStyle=color;c.lineWidth=1.5;c.globalAlpha=fade*.75;c.stroke();c.globalAlpha=1;
+      dot(c,u,v,2.6,color,fade);
+      if(dense)glow(c,px,py,14,color,fade*.9);
+      dot(c,px,py,3.4,color,fade);dot(c,px,py,1.7,'#fff',fade);
+    }
+  }
   const glyphs = {running:'▶', waiting:'Ⅱ', error:'!', stale:'◷', idle:'○', completed:'□'};
   const inks = {running:'#6fd7b4', waiting:'#ffa477', error:'#ff8498', completed:'#87befb'};
   const ink = state => inks[state] || '#aaaab5';
@@ -57,9 +102,9 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
   function anchors(){
     feeds=[];signals=[];
     const roster=document.getElementById(live?'roster':'repo-list');
-    if(!roster||!canvas.getBoundingClientRect||document.body.classList.contains('full'))return;
+    if(!roster||!canvas.getBoundingClientRect||document.body.classList.contains('full')){lanes.clear();return}
     const bounds=canvas.getBoundingClientRect(),rail=roster.getBoundingClientRect();
-    if(!bounds.width||rail.right>bounds.left+2)return;
+    if(!bounds.width||rail.right>bounds.left+2){lanes.clear();return}
     const center=rect=>rect.top+rect.height/2-bounds.top;
     for(const row of roster.children){
       const box=row.getBoundingClientRect();
@@ -68,8 +113,9 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
     }
     for(const chart of document.getElementById('graphs').children){
       const box=chart.getBoundingClientRect();
-      if(box.left+2>=bounds.right&&box.height)
-        signals.push({y:center(box),active:chart.classList.contains('active')});
+      // Keep indices stable if a chart is hidden or no longer beside the map.
+      signals.push(box.left+2>=bounds.right&&box.width&&box.height&&center(box)>=0&&center(box)<=H
+        ? {y:center(box),active:chart.classList.contains('active')} : null);
     }
   }
   function align(){anchors();draw(true)}
@@ -235,6 +281,7 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
         filament(c,[0,input.y],[X,Y],t,live?input.active:i===hot,'#97a6cc56');
       }
       for(const [index,output] of signals.entries()){
+        if(!output)continue;
         const ink=['#ffcc665f','#bec3d44f','#bab8f64a','#89c6fd48','#ffb0864f','#ff78944a'][index];
         const active=live?output.active:window.Studio?.metrics[index]?.repo===hot||
           (labels[hot]?.panel==='models'&&(index===2||index===3));
@@ -293,7 +340,7 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
     glow(c,X,Y,R*.13,'#ffdda1',.84,.75);
     glow(c,X,Y,R*.088,'#fff7d9',.99,.66);
     c.globalCompositeOperation='source-over';
-    if(live)transitions(c,spots);
+    if(live){transitions(c,spots);callTrails(c,spots)}
     const visible=[];
     const order=paths.length?[hot,...paths.map((a,i)=>i).filter(i=>i!==hot)]:[];
     const max=W<330?3:W<440?5:7;
@@ -313,8 +360,13 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
   }
   new ResizeObserver(resize).observe(canvas);resize();
   if(live)document.getElementById('roster')?.addEventListener('scroll',align,{passive:true});
-  return {entries,align,signal,clearSignals(){bursts.clear()},update(index,ms,reduced,rich=false,flash=0){
+  return {entries,align,signal,link,clearSignals(){
+    const active=lanes.size||bursts.size;
+    lanes.clear();bursts.clear();
+    if(active)draw(true);
+  },update(index,ms,reduced,rich=false,flash=0){
     const changed=index!==hot||reduced!==still||rich!==dense;
+    if(reduced||rich!==dense)lanes.clear();
     dense=rich;afterglow=reduced?0:flash;
     hot=index;clock=ms;still=reduced;
     if(!still||changed)draw(changed);

@@ -3,6 +3,8 @@
  * No clock-based success/failure inference and no usage extrapolation.
  */
 
+import { safeText } from './ingest.mjs';
+
 const EVENT_TYPES = new Set([
   'session.start', 'session.end', 'turn.start', 'turn.end',
   'agent.start', 'agent.end', 'agent.metadata', 'tool.start', 'tool.end', 'tool.error',
@@ -120,6 +122,8 @@ function eventView(event, agentId, at) {
     title: text(event.title, 180) || titles[event.type],
     detail: text(event.summary || event.task || event.taskRecord?.subject, 600), status,
     ...(event.type.startsWith('tool.') ? {toolId: observedToolId(event)} : {}),
+    ...(event.type === 'model.start' || event.type === 'model.end'
+      ? {requestId: safeText(event.requestId, 180)} : {}),
   };
 }
 

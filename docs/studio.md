@@ -25,6 +25,12 @@ To explore without real activity, open the [labeled demo](http://127.0.0.1:47831
 
 Use **VI / EN** in the top bar. Vietnamese is the default. The preference applies to Studio, its sample mode, and Replay Lab in this browser. Changing it keeps your current filters and pinned agent. Names and source text stay as recorded. The Studio clock continues to use the browser’s local time zone.
 
+## Follow tool and model calls
+
+New calls from mapped agents can draw a short path to **Tool calls** (amber) or **Model calls** (violet), even when those agents are not selected. An observed result can travel back for the same recorded call. A return does not mean the call succeeded. The selected agent can still link to its exact tool cell.
+
+Paths are capped at six in Dense mode and four in Light mode. Static mode and reduced motion suppress them. Studio leaves them out when the chart is not visible beside the map or source identity is unavailable. The charts still count starts only; their details list recorded results separately.
+
 ## Find an agent
 
 1. **Filter by project and session.** Studio groups sessions only when their project names and recorded working directories match. Missing, redacted, or potentially truncated paths keep sessions separate. Choose **Xem … phiên** (view sessions) to compare sessions or narrow the whole view to one.

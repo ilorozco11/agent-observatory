@@ -204,6 +204,52 @@ export function constellationSignals(events, map) {
   return bursts;
 }
 
+// The two call charts still count starts only. End records are evidence for
+// inbound motion, not extra samples or an inference that the call succeeded.
+export function callChart(type) {
+  if (type === 'tool.start' || type === 'tool.end' || type === 'tool.error') return 0;
+  if (type === 'model.start' || type === 'model.end') return 2;
+  return -1;
+}
+
+// One short-lived lane per sender and target. A matching start and end in a
+// single collector frame can show a round trip; never pair by name or timing.
+export function callLinks(fresh, map, previous = []) {
+  const visible = new Set(map.filter(a => !a.stale && !a.agent.endedAt).map(a => a.key));
+  const calls = new Map();
+  function observe(e, prior) {
+    const chart = callChart(e.type);
+    if (chart < 0 || !e.agentId || !e.sessionId) return;
+    const key = JSON.stringify([e.sessionId,e.agentId]);
+    if (!visible.has(key)) return;
+    const id = chart === 0 ? e.toolId : e.requestId;
+    if (typeof id !== 'string' || !id || id.includes('[redacted]')) return;
+    const identity = JSON.stringify([key,chart,id]);
+    let call = calls.get(identity);
+    if (!call) {
+      if (prior) return;
+      call = {key,chart};
+      calls.set(identity,call);
+    }
+    if (series[chart][2](e)) {
+      if (prior) call.seenStart = true;
+      else call.started = true;
+    } else if (prior) call.seenEnd = true;
+    else call.ended = true;
+  }
+  for (const event of fresh) observe(event,false);
+  if (calls.size) for (const event of previous) observe(event,true);
+  const lanes = new Map();
+  for (const {key,chart,started,ended,seenStart,seenEnd} of calls.values()) {
+    // A late start must not send an already ended call back out.
+    if (seenEnd || (!ended && seenStart)) continue;
+    const lane = JSON.stringify([key,chart]);
+    if (!lanes.has(lane)) lanes.set(lane, {key,chart,color:series[chart][1],
+      returning:!!ended, roundTrip:!!(started && ended && !seenStart)});
+  }
+  return lanes;
+}
+
 export function motionState({ density, reduced, hidden, paused, disconnected, selected, now }) {
   const rich = density === 'dense';
   const moving = Boolean(selected && density !== 'off' && !reduced && !hidden && !paused && !disconnected);

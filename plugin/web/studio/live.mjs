@@ -1,4 +1,4 @@
-import { assertSnapshot, liveView, motionState, series, BIN_MS, BIN_COUNT, projectGroups, projectSessions, eventSeries, freshEvents, createStudioClock, taskDependencies, constellationSignals,
+import { assertSnapshot, liveView, motionState, series, BIN_MS, BIN_COUNT, projectGroups, projectSessions, eventSeries, freshEvents, createStudioClock, taskDependencies, constellationSignals, callChart, callLinks,
   OUTCOME_COLS, ISSUE_LIMIT, toolOutcomes, toolEvidence, outcomeSignal, observedIssues, issueContext } from './live-model.mjs';
 
 import { createLanguage } from './i18n.mjs';
@@ -256,13 +256,18 @@ const charts = series.map(([nameKey,color,accepts],i) => {
   chart.onclick = () => {
     if (!view) return;
     const now = view.now;
+    const ends = [];
     const results = view.events.filter(e => {
-      const age = now - Date.parse(e.timestamp);
-      return age >= 0 && age < BIN_MS*BIN_COUNT && accepts(e);
+      const age = now - e.at;
+      if (!(age >= 0 && age < BIN_MS*BIN_COUNT)) return false;
+      if (accepts(e)) return true;
+      if (callChart(e.type) === i) ends.push(e);
+      return false;
     });
     const big = el('div',null,'graph');
     big.append(graph(view.bins[i],color));
-    show(tr(nameKey), el('p', count('countChart',results.length)),big,rows(results,undefined,eventRow));
+    show(tr(nameKey), el('p', count('countChart',results.length)),big,rows(results,undefined,eventRow),
+      ...(ends.length ? [el('p',tr('callEnds')),rows(ends,undefined,eventRow)] : []));
   };
   let previous = '', highlighted = false;
   function updateLabel() {
@@ -282,7 +287,7 @@ const charts = series.map(([nameKey,color,accepts],i) => {
     spark.replaceChildren(...(bins ? [graph(bins,color)] : []));
   }
   updateLabel();
-  return {plot, relabel() { previous = ''; updateLabel(); }};
+  return {chart, plot, relabel() { previous = ''; updateLabel(); }};
 });
 
 function pin(item) {
@@ -597,6 +602,12 @@ function changedSignals(previous) {
   const events = freshEvents(previous,view);
   if (!events.length) return;
   orbit.signal?.(constellationSignals(events,view.map));
+  const links = callLinks(events,view.map,previous.events);
+  for (const i of orbit.link?.(links) ?? []) {
+    const color = series[i][1];
+    play(charts[i].chart,[{boxShadow:'inset 3px 0 0 '+color+', inset 18px 0 26px '+color+'38'},
+      {boxShadow:'inset 3px 0 0 transparent, inset 18px 0 26px transparent'}],950);
+  }
   const {agent,session} = data();
   const sameAgent = e => e.agentId === agent?.id && e.sessionId === session?.id;
   if (events.some(sameAgent))
@@ -895,7 +906,7 @@ $('source').onclick = () => show(tr('source'),el('p',$('source').textContent),
   el('p',$('notice').textContent || tr('localInfo')),
   el('small', tr('collector') + ' ' + (stream ? 'SSE ' + streamPath : 'GET /api/state') + (stream && !demo ? ' · ' + tr('onChange') : ' · ' + tr('everyTwo'))));
 $('refresh').onclick = connect;
-$('scope').onchange = () => { pinned = null; $('search').value = ''; render(); };
+$('scope').onchange = () => { stopEffects(); pinned = null; $('search').value = ''; render(); };
 $('project').onchange = () => {
   projectKey = projectOptions[Number($('project').value)-1] ?? '';
   $('scope').value = '';
@@ -917,6 +928,7 @@ $('help').onclick = () => show(tr('guide'),
   el('p',tr('filters')),
   el('p',tr('legend')),
   el('p',tr('motion')),
+  el('p',tr('callGuide')),
   el('p',tr('chartGuide')),
   el('p',tr('gridGuide')),
   el('p',tr('signalGuide')),
