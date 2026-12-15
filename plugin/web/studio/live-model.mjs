@@ -137,15 +137,26 @@ export function liveView(snapshot, sessionId = '', pinned = null, now = Date.par
     || a.key.localeCompare(b.key));
   const events = recent(snapshot,sessions);
   const selected = agents.find(a => a.key === pinned) ?? agents[0] ?? null;
-  const visible = agents.slice(0, MAP_LIMIT);
+  // Keep roster order and stable slots. On crowded maps, a burst of completed
+  // children should not evict their still-running parent or active siblings.
+  const running = a => !a.stale && !a.agent.endedAt && a.agent.status === 'running';
+  const active = agents.filter(running);
+  const visible = agents.length <= MAP_LIMIT ? agents.slice() : active.slice(0,MAP_LIMIT);
+  if (agents.length > MAP_LIMIT) {
+    for (const item of agents) {
+      if (visible.length === MAP_LIMIT) break;
+      if (!running(item)) visible.push(item);
+    }
+  }
   if (selected && !visible.includes(selected)) visible[MAP_LIMIT - 1] = selected;
+  const runningOutside = active.length - visible.filter(running).length;
   const map = stableSlots(visible, previousMap);
   const count = status => agents.filter(a => !a.agent.endedAt && a.agent.status === status).length;
   const totals = [sessions.length, agents.length, count('running'), count('waiting'),
     agents.reduce((sum, a) => sum + a.agent.toolCalls, 0)];
   const newest = sessions.reduce((max, s) => Math.max(max, Date.parse(s.lastEventAt)), 0);
   return {
-    now, sessions, agents, selected, map, totals, events, bins: eventSeries(events, now),
+    now, sessions, agents, selected, map, runningOutside, totals, events, bins: eventSeries(events, now),
     signal:activeSignal(events, selected, now),
     stale: snapshot.source.mode === 'live' && sessions.length > 0 &&
       now - newest > (snapshot.source.staleAfterMs ?? 90_000),

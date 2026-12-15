@@ -32,7 +32,10 @@ article .emphasis { color:var(--accent); font:700 1.12rem/1.45 var(--s); margin-
 #roster .repo .name { display:grid; gap:2px; min-width:0; }
 #roster .repo small { font: .72rem var(--m); color:var(--muted); }
 #roster .repo .live { background:var(--muted); }
-#roster .repo .live[data-s=running] { background:var(--mint); border-color:var(--mint); }
+#roster .repo .live[data-s=running] { background:var(--mint); border-color:var(--mint); box-shadow:0 0 7px #6fd7b48c; }
+#roster .repo:has(.live[data-s=running]) > small { color:var(--mint); }
+#roster .repo .live[data-s=completed] { background:transparent; border-color:#858c9d; }
+#roster .repo:has(.live[data-s=completed]):not([aria-pressed=true],:hover,:focus-visible) { color:var(--muted); }
 #roster .repo .live[data-s=waiting] { background:var(--orange); border-color:var(--orange); }
 #roster .repo .live[data-s=error] { background:var(--rose); border-color:var(--rose); }
 #sky { min-height:360px; }
@@ -40,8 +43,23 @@ article .emphasis { color:var(--accent); font:700 1.12rem/1.45 var(--s); margin-
 #expand { font-size:1.25rem; }
 #node-layer button { max-width:90%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #node-layer button::before { content:attr(data-glyph); color:var(--muted); min-width:9px; font:700 11px/1 system-ui; }
-/* Force text presentation and plain pause bars on desktops without symbol fonts. */
-#node-layer button[data-state="running"]::before { color:var(--mint); font-variant-emoji:text; }
+/* A text play symbol can become an orange emoji, even with a text variation selector. */
+#node-layer button[data-state="running"]::before {
+  content:""; color:var(--mint); background:currentColor; min-width:8px; height:9px;
+  clip-path:polygon(0 0,100% 50%,0 100%);
+}
+@media (forced-colors:active) {
+  #node-layer button[data-state="running"]::before { background:ButtonText; }
+}
+#node-layer button[data-state="running"] { box-shadow:0 0 10px #6fd7b43b; }
+#node-layer button[data-state="running"]:not(.active,:hover,:focus-visible) {
+  color:#bfffe9; border-color:#61bb9e; background:#0b2520;
+}
+#node-layer button[data-ended="true"]:not(.active,:hover,:focus-visible) {
+  color:#949bac; border-color:#31333e; background:#101117;
+}
+#node-layer button[data-state="completed"]::before { color:#909bb2; }
+#node-layer button:focus-visible { color:var(--gold); border-color:var(--gold); }
 #node-layer button[data-state="waiting"]::before { color:var(--orange); content:"II"; }
 #node-layer button[data-state="error"]::before { color:var(--rose); }
 #empty { position:absolute; top:49%; left:50%; width:min(375px,92%); padding:20px; background:#101116e8; border:1px solid #96764e; transform:translate(-50%,-50%); text-align:center; border-radius:8px; }

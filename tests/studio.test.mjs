@@ -67,6 +67,28 @@ test('Pinned agent beyond the 11 visual slots remains reachable and does not cha
   assert.deepEqual(initial.totals,pinned.totals);
 });
 
+test('Crowded live map keeps a running coordinator and its active children visible beside a finished selection', () => {
+  const events = [
+    event('turn.start',{timestamp:NOW-30000}),
+    event('agent.start',{agentId:'old',parentId:'main',timestamp:NOW-120000}),
+    event('agent.start',{agentId:'left',parentId:'main',timestamp:NOW-20000}),
+    event('agent.start',{agentId:'right',parentId:'main',timestamp:NOW-15000}),
+    ...Array.from({length:14},(_,i)=>event('agent.end',{agentId:'done'+i,parentId:'main',timestamp:NOW-i})),
+  ];
+  const view = liveView(model(events));
+  assert.equal(view.agents[0].agent.id,'done0','the roster still sorts by latest event');
+  assert.ok(view.map.includes(view.selected));
+  assert.deepEqual(view.map.filter(a=>a.agent.status==='running').map(a=>a.agent.id),['right','left','main']);
+  assert.equal(view.runningOutside,0);
+  assert.ok(!view.map.some(a=>a.agent.id==='old'),'stale children do not take priority');
+  const extra = Array.from({length:10},(_,i)=>event('agent.start',{agentId:'new'+i,parentId:'main'}));
+  const pinned = liveView(model([...events,...extra]),'',view.selected.key,NOW,'',view.map);
+  assert.equal(pinned.map.length,MAP_LIMIT);
+  assert.equal(pinned.map.indexOf(pinned.selected),view.map.indexOf(view.selected));
+  assert.equal(pinned.runningOutside,13 - (MAP_LIMIT-1),'exclude the stale child and keep one pinned slot');
+  assert.equal(pinned.agents.length,28,'the roster is not capped by the renderer');
+});
+
 test('One real agent has visual trails without synthetic events; motion stops when requested', () => {
   const snapshot = model([event('session.start'),event('turn.start')]);
   const original = JSON.stringify(snapshot);

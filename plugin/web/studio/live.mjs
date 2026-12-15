@@ -698,7 +698,7 @@ function render(incoming = false) {
     const duplicate = view.map.some((other,j) => i !== j && other.agent.name === agent.name);
     const cap = duplicate ? 12 : 17;
     const name = agent.name.length > cap ? agent.name.slice(0,cap-1)+'…' : agent.name;
-    return {key, label:duplicate ? name+' · '+(i+1) : name, state:stale ? 'stale' : agent.status,
+    return {key, ended:Boolean(agent.endedAt), label:duplicate ? name+' · '+(i+1) : name, state:stale ? 'stale' : agent.status,
       id:[agent.name,session.project,session.id,agent.id,stale ? 'Dữ liệu cũ' : status(agent.status)].join(' · ')};
   });
   const key = JSON.stringify(labels);
@@ -717,7 +717,8 @@ function render(incoming = false) {
     view.sessions.length ? 'Chưa có agent cho phiên này' : 'Đang chờ Claude Code';
   $('empty-body').textContent = (projectKey || scope.value) ? 'Chọn Tất cả dự án và Tất cả phiên để hiện lại dữ liệu.' :
     'Nạp plugin với claude --plugin-dir ./plugin rồi yêu cầu Claude đọc README. Agent sẽ tự xuất hiện tại đây.';
-  $('meter').textContent = view.map.length + '/' + view.agents.length + ' agent trên bản đồ · Vệt sáng nền là hiệu ứng';
+  const overflow = view.runningOutside ? ' · ' + view.runningOutside + ' đang chạy ngoài bản đồ' : '';
+  $('meter').textContent = view.map.length + '/' + view.agents.length + ' agent trên bản đồ' + overflow + ' · Vệt sáng nền là hiệu ứng';
   $('received').textContent = 'Cập nhật: ' + clock(current.generatedAt);
   connection();
   if (animate() && previous) changedSignals(previous);
@@ -908,7 +909,7 @@ modal.onclose = animate;
 $('help').onclick = () => show('Cách đọc Studio',
   el('p','Mỗi nhãn quỹ đạo là một agent trong phiên. Chọn tên để ghim, nhấn tên dưới bản đồ để xem chi tiết. “Tự theo” bám theo sự kiện agent mới nhất.'),
   el('p','Số liệu trên đầu trang, công cụ và biểu đồ theo bộ lọc dự án và phiên; các bảng còn lại theo agent đã chọn hoặc phiên của agent đó. Ô tìm kiếm chỉ thu gọn danh sách.'),
-  el('p','▶ đang chạy · Ⅱ chờ bạn · ! lỗi · ◷ dữ liệu cũ · ○ nghỉ · □ kết thúc · ? chưa rõ. Màu vàng đánh dấu agent đang chọn.'),
+  el('p','▶ đang chạy · Ⅱ chờ bạn · ! lỗi · ◷ dữ liệu cũ · ○ nghỉ · □ kết thúc · ? chưa rõ. Quỹ đạo xanh ngọc là agent đang chạy, quỹ đạo mờ là agent đã kết thúc. Viền vàng đánh dấu agent đang chọn.'),
   el('p','Một chấm sáng chạy từ cha sang con khi mở agent, ngược lại khi agent kết thúc. Kết thúc không đồng nghĩa thành công. Các vòng lóe theo sự kiện mới; vệt sáng nền chỉ là hiệu ứng. Chọn Tĩnh để dừng chuyển động.'),
   el('p','Biểu đồ đếm sự kiện còn trong snapshot, không phải số đo mỗi giây. “—” là chưa có thông tin. Chi phí do Claude ước tính, không cộng token của phiên và agent.'),
   el('p','Lượt tool: tối đa 24 công cụ của agent đang chọn, mới nhất trước. ▶ chạy · ✓ trả kết quả · ! lỗi · × từ chối · ■ gián đoạn · ? chưa rõ. Dùng phím mũi tên để đi giữa các ô và Enter để đọc chi tiết. Mở tiêu đề để xem mọi sự kiện trong bộ lọc. “Lỗi đã thấy” không xác nhận lỗi vẫn còn.'),

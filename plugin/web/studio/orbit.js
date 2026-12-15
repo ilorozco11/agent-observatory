@@ -35,7 +35,7 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
       const age=now-burst.pulse;
       if(age>6000){bursts.delete(key);return}
       if(state==='stale')return;
-      if(i!==hot&&age<1250){
+      if(i!==hot&&trackMode(labels[i])!=='ended'&&age<1250){
         const f=age/1250;
         c.beginPath();c.arc(...spots[i],6+22*f,0,TAU);
         c.globalAlpha=1-f;c.strokeStyle=ink(state);c.lineWidth=1.7;c.stroke();c.globalAlpha=1;
@@ -95,6 +95,7 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
   // Only observed agents get a marker, label and click target. The other
   // paths, stars and trails are a decorative backdrop, never telemetry.
   function entries(items) {
+    const previous=labels;
     labels=items.slice(0,tracks.length);
     paths=tracks.slice(0,labels.length);
     for(const key of bursts.keys())if(!labels.some(n=>n.key===key))bursts.delete(key);
@@ -110,13 +111,18 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
       if(live){
         n.dataset.key=r.key;
         n.dataset.state=r.state;
+        n.dataset.ended=String(trackMode(r)==='ended');
         n.dataset.glyph=glyphs[r.state] || '?';
       }
       n.textContent=r.label;
       n.title=r.id;
       n.setAttribute('aria-label','Chọn '+r.id);
     });
-    if(W&&H)draw(true);
+    // Status tracks live on the cached plate, never rebuilt by an animation tick.
+    if(W&&H){
+      if(live&&tracks.some((_,i)=>trackMode(previous[i])!==trackMode(labels[i])))background();
+      draw(true);
+    }
   }
   entries(repos);
   const colors=['#bec5d5','#f5f1f7','#9babbf','#757c97'];
@@ -139,6 +145,13 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
   function ellipse(c,p,color,width){
     c.save();c.translate(X,Y);c.scale(spread,projection);c.beginPath();c.ellipse(0,0,R*p.a,R*p.b,p.theta,0,TAU);
     c.strokeStyle=color;c.lineWidth=width;c.stroke();c.restore();
+  }
+  function trackMode(item){
+    if(!live)return 'neutral';
+    if(!item)return 'backdrop';
+    // Ending with an error must keep its error glyph, not imply success.
+    if(item.ended||item.state==='completed')return 'ended';
+    return item.state==='running'?'running':'neutral';
   }
   function background(){
     const c=plate.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);
@@ -164,9 +177,14 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
     }
     for(let i=0;i<tracks.length;i++){
       const p=tracks[i];
-      ellipse(c,p,'#b8bfd34a',.75);
+      const mode=trackMode(labels[i]);
+      if(mode==='running'){
+        ellipse(c,p,'#6fd7b41a',5);
+        ellipse(c,p,'#6fd7b4bb',1.35);
+      }else ellipse(c,p,mode==='ended'?'#8d9bb429':mode==='backdrop'?'#b8bfd31e':'#b8bfd34a',.75);
+      const intensity=mode==='ended'?.18:mode==='backdrop'?.33:.87;
       for(let a=0;a<TAU;a+=.006+rand()*.019){
-        const [x,y]=point(p,a);dot(c,x,y,.31+rand()*.71,colors[i%4],rand()*.87);
+        const [x,y]=point(p,a);dot(c,x,y,.31+rand()*.71,colors[i%4],rand()*intensity);
       }
     }
     for(let x of [18,W-18])for(let y of [63,H-66]){
@@ -188,6 +206,7 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
     // Deterministic on the animation clock; no writes to model or event counts.
     c.save();
     for(let i=0;i<tracks.length;i++){
+      if(trackMode(labels[i])==='ended')continue;
       const p=tracks[i], phase=p.seed+t*(.25+i*.019)*p.flip;
       for(let k=0;k<3;k++){
         const a=phase+TAU*k/3;
@@ -224,31 +243,42 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
     }
     c.globalCompositeOperation='lighter';
     if(dense&&paths.length)ambience(c,t);
-    if(p){ellipse(c,p,'#dda24922',8);ellipse(c,p,'#da9b4133',3);ellipse(c,p,'#ffcd77c0',1.35)}
+    // In live mode gold marks selection only, never an inferred running state.
+    if(p&&!live){ellipse(c,p,'#dda24922',8);ellipse(c,p,'#da9b4133',3);ellipse(c,p,'#ffcd77c0',1.35)}
     const spots=[];
     for(let i=0;i<paths.length;i++){
       const a=paths[i],selected=i===hot;
+      const mode=trackMode(labels[i]), running=mode==='running', done=mode==='ended';
+      const gold=selected&&!live;
       const phase=a.seed+t*(.18+i*.017)*a.flip, pos=point(a,phase);
       spots.push(pos);
-      for(let j=0;j<12;j++){
+      for(let j=0;!done&&j<12;j++){
         let q=phase+j*TAU/12;
         const [x,y]=point(a,q);
         if(j%3===0){
           c.beginPath();c.moveTo(x,y);
           for(let k=1;k<26;k++)c.lineTo(...point(a,q-k*.009*a.flip));
-          c.strokeStyle=selected?'#ffcb8588':'#bfc2d743';c.lineWidth=selected?1.45:.85;c.stroke();
+          c.strokeStyle=running?'#6fd7b4a0':gold?'#ffcb8588':'#bfc2d743';
+          c.lineWidth=running||gold?1.45:.85;c.stroke();
         }
-        dot(c,x,y,selected?1.55:.97,selected?'#ffdf88':'#d7def9',.52);
+        dot(c,x,y,running||gold?1.55:.97,running?'#9cffdf':gold?'#ffdf88':'#d7def9',.52);
       }
       const color=live?ink(labels[i].state):'#fff';
-      glow(c,...pos,selected?19:8,selected?'#ffb84c':color,selected?.77:.39);
-      dot(c,...pos,selected?3.4:live?3:2.2,selected?'#fff1bd':color);
-      if(selected&&live&&afterglow>0&&bursts.has(labels[i].key)){
+      if(running){
+        glow(c,...pos,19,color,.84);
+        dot(c,...pos,3.8,'#c5ffeb');
+      }else if(done){
+        dot(c,...pos,2.5,color,.5);
+      }else{
+        glow(c,...pos,gold?19:8,gold?'#ffb84c':color,gold?.77:.39);
+        dot(c,...pos,gold?3.4:live?3:2.2,gold?'#fff1bd':color);
+      }
+      if(selected&&live&&!done&&afterglow>0&&bursts.has(labels[i].key)){
         glow(c,...pos,37,'#ffcc79',.7*afterglow);
         c.beginPath();c.arc(...pos,9+(1-afterglow)*29,0,TAU);
         c.strokeStyle='rgba(255,210,138,'+afterglow+')';c.stroke();
       }
-      if(selected){c.beginPath();c.arc(...pos,7,0,TAU);c.strokeStyle='#ffe7ae';c.stroke()}
+      if(selected){c.beginPath();c.arc(...pos,7,0,TAU);c.lineWidth=1.25;c.strokeStyle='#ffe7ae';c.stroke()}
     }
     // Fine accretion ring, bright lens flare and central point.
     const rand=random(15);
@@ -277,7 +307,8 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
       if(skip)continue;
       if(selected&&Math.abs(y-Y)<33&&Math.abs(x-X)<50)y=Y-42;
       visible.push({x,y,w});n.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-50%)';
-      line(c,px,py,x,y,selected?'#ffde83':'#9398af',.6);
+      const mode=trackMode(labels[i]);
+      line(c,px,py,x,y,selected?'#ffde83':mode==='running'?inks.running:mode==='ended'?'#626778':'#9398af',.6);
     }
   }
   new ResizeObserver(resize).observe(canvas);resize();

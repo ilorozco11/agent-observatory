@@ -135,6 +135,12 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   push('new','turn.start');
   assert.equal(flashes,3,'subsequent new event is live');
   assert.equal(marker.dataset.state,'running');
+  assert.equal(marker.dataset.ended,'false');
+  emit(reduceEvents([{type:'agent.end',status:'error',sessionId:'s',agentId:'main',timestamp:now}]));
+  step();
+  assert.equal(marker.dataset.state,'error','ending with an error keeps the failure visible');
+  assert.equal(marker.dataset.glyph,'!');
+  assert.equal(marker.dataset.ended,'true','finished tracks dim even when the outcome was an error');
   nodes.pause.onclick();
   emit(reduceEvents([])); step();
   assert.equal(nodes['node-layer'].children.length,1);
@@ -160,4 +166,48 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   messages.heartbeat({});
   assert.equal(nodes.source.textContent,'Mất kết nối');
   assert.equal(nodes['node-layer'].children.length,4);
+});
+
+test('Orbit lights all concurrent live tracks, caches them across selection and dims only ended agents', async () => {
+  const tracks = [], markers = [];
+  let curve = false;
+  const plate = Object.assign(Object.create(draw), {
+    beginPath() { curve=false; },
+    ellipse() { curve=true; },
+    stroke() { if (curve) tracks.push(this.strokeStyle); },
+  });
+  const scene = Object.assign(Object.create(draw), {
+    clearRect() { markers.length=0; },
+    fill() { if (this.fillStyle==='#c5ffeb') markers.push(this.fillStyle); },
+  });
+  Object.assign(globalThis,{
+    window:{}, devicePixelRatio:1, ResizeObserver:class { observe() {} },
+    document:{getElementById:()=>null,createElement:tag=>tag==='canvas'?{getContext:()=>plate}:new NodeStub()},
+  });
+  await import('../plugin/web/studio/orbit.js?track-test');
+  const canvas = Object.assign(new NodeStub(),{getContext:()=>scene});
+  const layer = new NodeStub();
+  const map = window.orbitalMap(canvas,layer,()=>{}, {live:true});
+  const items = ['running','running','running','waiting','idle','stale','error','completed','unknown']
+    .map((state,i)=>({state,key:String(i),label:'Agent '+i,id:String(i)}));
+  tracks.length=0;
+  map.entries(items);
+  const mint = () => tracks.filter(c=>c==='#6fd7b4bb').length;
+  const dim = () => tracks.filter(c=>c==='#8d9bb429').length;
+  assert.equal(mint(),3);
+  assert.equal(dim(),1);
+  for (const [i,reduced,rich] of [[0,false,true],[7,false,false],[1,true,false],[7,true,false]]) {
+    map.update(i,1000+i*100,reduced,rich);
+    assert.equal(markers.length,3,'all running dots remain visible, including when a finished agent is selected');
+    assert.equal(mint(),3,'density and selection never rebuild the cached tracks');
+  }
+  tracks.length=0;
+  items[1]={...items[1],state:'error',ended:true};
+  map.entries(items);
+  assert.equal(mint(),2);
+  assert.equal(dim(),2);
+  assert.equal(markers.length,2,'static mode updates on a new snapshot');
+  assert.equal(layer.children[1].dataset.glyph,'!');
+  map.entries([]);
+  assert.equal(markers.length,0);
 });
