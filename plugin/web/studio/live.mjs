@@ -1,4 +1,4 @@
-import { assertSnapshot, liveView, motionState, series, BIN_MS, BIN_COUNT, projectGroups, projectSessions, eventSeries, freshEvents, createStudioClock, taskDependencies } from './live-model.mjs';
+import { assertSnapshot, liveView, motionState, series, BIN_MS, BIN_COUNT, projectGroups, projectSessions, eventSeries, freshEvents, createStudioClock, taskDependencies, constellationSignals } from './live-model.mjs';
 
 const $ = id => document.getElementById(id);
 function el(tag, value, css) {
@@ -37,6 +37,7 @@ const streamPath = '/api/events' + (demo ? query : '?transport=shared');
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const modal = $('modal');
 const orbit = window.orbitalMap($('orbital'), $('node-layer'), i => pin(view.map[i]), {live:true});
+let baselineNeeded = true;
 let current = null, pending = null, view = null, pinned = null, paused = false;
 let failure = '', receivedAt = 0, sessionList = '', rosterKey = '', mapKey = '';
 let animation, previousTick = 0, phase = 0, stream, request, pollTimer;
@@ -264,7 +265,7 @@ function roster() {
   if (key !== rosterKey) {
     rosterKey = key;
     rosterChanged = true;
-    const focused = document.activeElement?.dataset.key;
+    const focused = document.activeElement?.parentElement === box ? document.activeElement.dataset.key : undefined;
     const buttons = filtered.map(item => {
       const { agent, session } = item;
       const button = el('button',null,'repo');
@@ -422,7 +423,7 @@ function handoffs(session, selected) {
     const path = svg('path',{d,stroke:active?'#eeb467':'#735942'});
     const bead = svg('path',{d,pathLength:1,stroke:'#fff4ca','stroke-width':4,'stroke-linecap':'round',
       'stroke-dasharray':'.02 1',opacity:0});
-    branches.set(child.id,bead);
+    if (child.id !== child.parentId && names.has(child.parentId)) branches.set(child.id,bead);
     diagram.append(path,svg('circle',{cx:6,cy:a,r:3}),svg('circle',{cx:94,cy:b,r:3}),bead);
   });
 }
@@ -436,12 +437,14 @@ function play(node, keys, duration) {
   fx.onfinish = () => { if (effects.get(node) === fx) effects.delete(node); };
 }
 function stopEffects() {
+  orbit.clearSignals?.();
   for (const fx of effects.values()) fx.cancel();
   effects.clear();
 }
 function changedSignals(previous) {
   const events = freshEvents(previous,view);
   if (!events.length) return;
+  orbit.signal?.(constellationSignals(events,view.map));
   const {agent,session} = data();
   const sameAgent = e => e.agentId === agent?.id && e.sessionId === session?.id;
   if (events.some(sameAgent))
@@ -453,13 +456,18 @@ function changedSignals(previous) {
       {boxShadow:'0 0 0 6px #ff849800, 0 0 0 10px #ff849800'}
     ],950);
   }
+  const played = new Set();
   for (const e of events) {
-    if (e.sessionId === session?.id && e.type === 'agent.start' && branches.has(e.agentId))
-      play(branches.get(e.agentId),[{strokeDashoffset:0,opacity:1},{strokeDashoffset:-.97,opacity:1}],1100);
+    if (e.sessionId !== session?.id || !branches.has(e.agentId) || played.has(e.agentId) ||
+        !['agent.start','agent.end'].includes(e.type)) continue;
+    played.add(e.agentId);
+    const returning = e.type === 'agent.end';
+    play(branches.get(e.agentId),[{strokeDashoffset:returning ? -.97 : 0,opacity:1},
+      {strokeDashoffset:returning ? 0 : -.97,opacity:1}],1100);
   }
   const currentEvent = events.find(sameAgent);
   const panelId = currentEvent && (currentEvent.type.startsWith('model.') ? 'models' :
-    currentEvent.type.startsWith('tool.') ? 'trace' : currentEvent.type === 'agent.start' ? 'links' :
+    currentEvent.type.startsWith('tool.') ? 'trace' : ['agent.start','agent.end'].includes(currentEvent.type) ? 'links' :
     currentEvent.type === 'task.update' ? 'tasks' : currentEvent.type === 'usage' ? 'tokens' : 'events');
   if (panelId) play($(panelId).parentElement,
     [{boxShadow:'inset 0 0 0 1px #ffcd77cc, inset 0 0 28px #ffcd771b'},
@@ -529,12 +537,12 @@ function render(incoming = false) {
   panels();
   signals();
   charts.forEach((plot,i) => plot(view.sessions.length ? view.bins[i] : null,view.signal === i));
-  const labels = view.map.map(({key,agent,session},i) => {
+  const labels = view.map.map(({key,agent,session,stale},i) => {
     const duplicate = view.map.some((other,j) => i !== j && other.agent.name === agent.name);
     const cap = duplicate ? 12 : 17;
     const name = agent.name.length > cap ? agent.name.slice(0,cap-1)+'…' : agent.name;
-    return {key, label:duplicate ? name+' · '+(i+1) : name,
-      id:[agent.name,session.project,session.id,agent.id].join(' · ')};
+    return {key, label:duplicate ? name+' · '+(i+1) : name, state:stale ? 'stale' : agent.status,
+      id:[agent.name,session.project,session.id,agent.id,stale ? 'Dữ liệu cũ' : status(agent.status)].join(' · ')};
   });
   const key = JSON.stringify(labels);
   if (mapKey !== key) { mapKey = key; orbit.entries(labels); }
@@ -640,16 +648,17 @@ function flush() {
   }
   pending = null;
   failure = '';
-  render(true);
+  render(!baselineNeeded);
+  baselineNeeded = false;
 }
 function accept(data) {
   receivedAt = Date.now();
   pending = data;
-  if (document.hidden || (paused && current)) return;
+  if (document.hidden || (paused && current)) { baselineNeeded = true; return; }
   if (!queuedFrame) queuedFrame = requestAnimationFrame(flush);
 }
 function resume() {
-  if (document.hidden) { stopAnimation(); return; }
+  if (document.hidden) { if (pending) baselineNeeded = true; stopAnimation(); return; }
   if (pending && !paused) flush();
   else if (current) render();
   else animate();
@@ -657,6 +666,7 @@ function resume() {
 function fail(message) {
   // Do not clear an error from an older queued snapshot after a disconnect.
   pending = null;
+  baselineNeeded = true;
   failure = message + (current ? ' Giữ lại ảnh chụp cuối.' : '') + ' Đang thử lại.';
   connection();
   stopAnimation();
@@ -686,6 +696,9 @@ async function poll() {
 }
 function connect() {
   disconnect();
+  pending = null;
+  baselineNeeded = true;
+  stopEffects();
   if (!window.EventSource) { void poll(); return; }
   const s = new EventSource(streamPath);
   stream = s;
@@ -707,6 +720,7 @@ setInterval(() => {
 },1000);
 $('pause').onclick = () => {
   paused = !paused;
+  if (paused && pending) baselineNeeded = true;
   $('pause').textContent = paused ? 'Tiếp tục' : 'Tạm dừng';
   $('pause').setAttribute('aria-pressed',String(paused));
   frozenAt = paused ? view?.now ?? Date.now() : null;
@@ -737,7 +751,8 @@ modal.onclose = animate;
 $('help').onclick = () => show('Cách đọc Studio',
   el('p','Mỗi nhãn quỹ đạo là một agent trong phiên. Chọn tên để ghim, nhấn tên dưới bản đồ để xem chi tiết. “Tự theo” bám theo sự kiện agent mới nhất.'),
   el('p','Số liệu trên đầu trang, công cụ và biểu đồ theo bộ lọc dự án và phiên; các bảng còn lại theo agent đã chọn hoặc phiên của agent đó. Ô tìm kiếm chỉ thu gọn danh sách.'),
-  el('p','Vệt sáng và vòng nền là hiệu ứng, không phải agent hay lệnh gọi mới. Vòng lóe tại nhãn dựa trên lần cập nhật gần nhất. Chọn Tĩnh để dừng chuyển động.'),
+  el('p','▶ đang chạy · Ⅱ chờ bạn · ! lỗi · ◷ dữ liệu cũ · ○ nghỉ · □ kết thúc · ? chưa rõ. Màu vàng đánh dấu agent đang chọn.'),
+  el('p','Một chấm sáng chạy từ cha sang con khi mở agent, ngược lại khi agent kết thúc. Kết thúc không đồng nghĩa thành công. Các vòng lóe theo sự kiện mới; vệt sáng nền chỉ là hiệu ứng. Chọn Tĩnh để dừng chuyển động.'),
   el('p','Biểu đồ đếm sự kiện còn trong snapshot, không phải số đo mỗi giây. “—” là chưa có thông tin. Chi phí do Claude ước tính, không cộng token của phiên và agent.'),
   el('p','Đường sáng nối tới biểu đồ có tín hiệu gần nhất của agent đang chọn trong 5 phút. Cột ở Model đếm lượt gọi model của agent; ở Sự kiện đếm các sự kiện bắt đầu, thành công, lỗi và từ chối công cụ của bộ lọc. Mỗi cột là 10 giây, không phải âm thanh.'),
   el('small','/ tìm kiếm · Esc thoát bản đồ. Hộp chi tiết giữ số liệu tại thời điểm mở. Dữ liệu mẫu là các phiên minh họa riêng, không dùng nhật ký thật.'));

@@ -12,6 +12,47 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
   ].map(([deg,b,a],i)=>({a,b,theta:deg*Math.PI/180,seed:i*3.3+.075,flip:i%2===0?1:-1}));
   let paths=[],nodes=[],labels=[],dense=false,afterglow=0;
   let feeds=[],signals=[];
+  const bursts = new Map();
+  const glyphs = {running:'▶', waiting:'Ⅱ', error:'!', stale:'◷', idle:'○', completed:'□'};
+  const inks = {running:'#6fd7b4', waiting:'#ffa477', error:'#ff8498', completed:'#87befb'};
+  const ink = state => inks[state] || '#aaaab5';
+  function signal(changes) {
+    const now=performance.now();
+    for(const [key,event] of changes){
+      // A following tool update refreshes the node, not the handoff trail.
+      const burst=bursts.get(key) || {};
+      if(event.parent) Object.assign(burst,{parent:event.parent,returning:event.returning,launch:now});
+      burst.pulse=now;
+      bursts.set(key,burst);
+    }
+  }
+  function transitions(c,spots) {
+    if(!bursts.size || still)return;
+    const now=performance.now();
+    labels.forEach(({key,state},i)=>{
+      const burst=bursts.get(key);
+      if(!burst)return;
+      const age=now-burst.pulse;
+      if(age>6000){bursts.delete(key);return}
+      if(state==='stale')return;
+      if(i!==hot&&age<1250){
+        const f=age/1250;
+        c.beginPath();c.arc(...spots[i],6+22*f,0,TAU);
+        c.globalAlpha=1-f;c.strokeStyle=ink(state);c.lineWidth=1.7;c.stroke();c.globalAlpha=1;
+      }
+      if(!burst.parent)return;
+      const t=(now-burst.launch)/1100;
+      const j=labels.findIndex(n=>n.key===burst.parent);
+      if(j<0||t>=1){delete burst.parent;return}
+      const [x,y]=spots[burst.returning?i:j], [u,v]=spots[burst.returning?j:i];
+      const a=(x+u)/2+(v-y)*.18,b=(y+v)/2-(u-x)*.18,h=1-t;
+      const px=x*h*h+2*a*h*t+u*t*t,py=y*h*h+2*b*h*t+v*t*t;
+      const color=state==='error'?ink(state):burst.returning?'#87befb':'#ffcd77';
+      c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(a,b,u,v);
+      c.strokeStyle=color;c.lineWidth=1.35;c.globalAlpha=h*.8;c.stroke();c.globalAlpha=1;
+      glow(c,px,py,12,color,.85);dot(c,px,py,2.3,'#fff');
+    });
+  }
   // Sample anchor layout only on selection/resize/scroll; never during animation.
   function anchors(){
     feeds=[];signals=[];
@@ -56,6 +97,7 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
   function entries(items) {
     labels=items.slice(0,tracks.length);
     paths=tracks.slice(0,labels.length);
+    for(const key of bursts.keys())if(!labels.some(n=>n.key===key))bursts.delete(key);
     if(hot>=paths.length)hot=0;
     while(nodes.length>paths.length)nodes.pop().remove();
     labels.forEach((r,i)=>{
@@ -65,7 +107,11 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
         n.addEventListener('click',()=>choose(i));
         layer.append(n);nodes.push(n);
       }
-      if(live)n.dataset.key=r.key;
+      if(live){
+        n.dataset.key=r.key;
+        n.dataset.state=r.state;
+        n.dataset.glyph=glyphs[r.state] || '?';
+      }
       n.textContent=r.label;
       n.title=r.id;
       n.setAttribute('aria-label','Chọn '+r.id);
@@ -194,9 +240,10 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
         }
         dot(c,x,y,selected?1.55:.97,selected?'#ffdf88':'#d7def9',.52);
       }
-      glow(c,...pos,selected?19:8,selected?'#ffb84c':'#dadffa',selected?.77:.39);
-      dot(c,...pos,selected?3.4:2.2,selected?'#fff1bd':'#fff');
-      if(selected&&live&&afterglow>0){
+      const color=live?ink(labels[i].state):'#fff';
+      glow(c,...pos,selected?19:8,selected?'#ffb84c':color,selected?.77:.39);
+      dot(c,...pos,selected?3.4:live?3:2.2,selected?'#fff1bd':color);
+      if(selected&&live&&afterglow>0&&bursts.has(labels[i].key)){
         glow(c,...pos,37,'#ffcc79',.7*afterglow);
         c.beginPath();c.arc(...pos,9+(1-afterglow)*29,0,TAU);
         c.strokeStyle='rgba(255,210,138,'+afterglow+')';c.stroke();
@@ -216,12 +263,13 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
     glow(c,X,Y,R*.13,'#ffdda1',.84,.75);
     glow(c,X,Y,R*.088,'#fff7d9',.99,.66);
     c.globalCompositeOperation='source-over';
+    if(live)transitions(c,spots);
     const visible=[];
     const order=paths.length?[hot,...paths.map((a,i)=>i).filter(i=>i!==hot)]:[];
     const max=W<330?3:W<440?5:7;
     for(const i of order){
       const n=nodes[i],selected=i===hot;
-      const [px,py]=spots[i],w=(labels[i].label.length+2)*7.7;
+      const [px,py]=spots[i],w=(labels[i].label.length+2)*7.7+(live?16:0);
       let x=Math.max(w/2+10,Math.min(W-w/2-10,px)),y=Math.max(63,Math.min(H-74,py+(py<Y?-22:22)));
       const skip=!selected&&(Math.hypot(x-X,y-Y)<R*.24||visible.length>=max||visible.some(v=>Math.abs(x-v.x)<(v.w+w)/2+6&&Math.abs(y-v.y)<32));
       n.classList.toggle('active',selected);
@@ -234,7 +282,7 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
   }
   new ResizeObserver(resize).observe(canvas);resize();
   if(live)document.getElementById('roster')?.addEventListener('scroll',align,{passive:true});
-  return {entries,align,update(index,ms,reduced,rich=false,flash=0){
+  return {entries,align,signal,clearSignals(){bursts.clear()},update(index,ms,reduced,rich=false,flash=0){
     const changed=index!==hot||reduced!==still||rich!==dense;
     dense=rich;afterglow=reduced?0:flash;
     hot=index;clock=ms;still=reduced;
