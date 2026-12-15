@@ -1,63 +1,53 @@
-# Văn phòng ảo — Agent Observatory 0.2.0
+# Virtual office
 
-## Mục tiêu
+The office translates Claude Code activity into two views. Use [Mission](office-mission-control.md) to follow the hierarchy of a session, or [Pixel](office-pixel-studio.md) to see what agents are doing by the rooms they occupy. Both use the same [snapshot](data-contract.md), filters, and inspector. Neither view controls agents.
 
-Một cửa sổ riêng để thấy agents đang làm gì trong khi bạn tiếp tục dùng Claude Code. Cùng collector và dữ liệu với dashboard phân tích; giao diện văn phòng trình bày trạng thái thành nhân vật, bàn và khu làm việc. Di chuyển là quy ước trực quan theo hoạt động, không phải vị trí thực của agent.
+## Open the office
 
-Mở bằng `/agents-office`, URL `http://127.0.0.1:47831/office`, hoặc nút **Văn phòng ảo** trên dashboard. Nút mở cửa sổ riêng khi trình duyệt cho phép; liên kết vẫn hoạt động nếu popup không được tạo.
+- **Live:** [load the plugin](../README.md#monitor-a-live-session), enter `/agents-office`, and open the returned URL. The default is [http://127.0.0.1:47831/office](http://127.0.0.1:47831/office).
+- **From the dashboard:** choose **Văn phòng ảo** (virtual office). The link opens a separate window when the browser permits it. Otherwise, use the link directly. In a server-backed view, the link can carry the project, session, and search text in its query string. Check the URL before sharing it.
+- **Sample:** run `npm run demo` and open the [office replay](http://127.0.0.1:47831/office?demo=1). Pause, step, or seek through 14 synthetic snapshots. The [offline office preview](../previews/agent-observatory-office-preview.html) contains the same kind of sample data.
 
-## Các mẫu đã nghiên cứu
+Select a node, character, or roster entry to inspect its task, activity evidence, tool calls, and usage. Filter by project or session, search the roster, or hide ended agents. Switching views keeps the selection, filters, and replay position.
 
-| Nguồn chính | Cách hoạt động được repo mô tả | Áp dụng vào bản này |
+## Interpret activity
+
+Office phases describe the best evidence available at the current snapshot. They can be more specific than the underlying lifecycle state.
+
+| Phase | Evidence | Pixel location |
 | --- | --- | --- |
-| [Pixel Agents](https://github.com/pixel-agents-hq/pixel-agents) | Nhân vật đại diện agent, hoạt ảnh theo tool, chỉ báo cần phản hồi. Hooks là đường nhận sự kiện mặc định, transcript là fallback. | Danh tính avatar ổn định; tool và chờ phản hồi có biểu hiện riêng; chọn nhân vật để xem bằng chứng. |
-| [Star Office UI](https://github.com/ringhyacinth/Star-Office-UI/blob/master/README.en.md) | Trạng thái được đẩy vào qua script/API, sau đó gán tới từng khu văn phòng. | Khu làm việc, khu chờ, phòng nghỉ; giữ trạng thái đọc được bằng chữ. Code MIT nhưng artwork có điều kiện noncommercial, nên bản này tự vẽ toàn bộ. |
-| [Agents Office](https://github.com/cernadasjuan/agents-office) | Văn phòng 3D, đọc session/transcript, ánh xạ tool tới bookshelf/desk/whiteboard và di chuyển giữa các trạm. | Hoạt động → khu vực. Chọn 2D cố định để nhìn nhanh, không cần điều khiển camera hay thêm Three.js. |
+| Model request | A `turn.step` interval is open. | Desk |
+| Processing | A turn is running with no observed open model request or tool. This is an inference. | Desk |
+| Reading or searching | An open `Read`, `Glob`, `Grep`, `LS`, `WebSearch`, or `WebFetch` call. | Library |
+| Editing | An open `Edit`, `Write`, `MultiEdit`, or `NotebookEdit` call. | Desk |
+| Running a command or another tool | An open `Bash` call or a tool without a more specific phase. | Terminal |
+| Delegating | An open `Agent` or `Task` call. | Coordination board |
+| Waiting | A permission request, input request, or `AskUserQuestion` call. | Waiting area |
+| Error | An error reported by the runtime. | Waiting area |
+| Idle, ended, or unknown | A recorded stop, a lifecycle end, or insufficient evidence to identify the activity. Each has its own label. | Lounge |
 
-Ngày đối chiếu: 23/11/2026. Chỉ tham khảo cách tương tác, không sao chép source, sprites, âm thanh hoặc artwork của các dự án trên.
+An explicit wait or lifecycle end takes precedence over an orphaned start. A newer model request can take precedence over an earlier idle or error phase without rewriting the stored status. Check the inspector for the underlying evidence.
 
-## Trạng thái và bằng chứng
+A model interval measures a request and its response stream. It does not reveal what the model is thinking. The [function hook](../plugin/hooks/register.mjs) forwards the stream with `yield* next(e)` and records timing, session, agent, request ID, and model metadata when available. It does not inspect response chunks. See Claude Code's [Follow a turn](https://code.claude.com/docs/en/plugins/mods/events#follow-a-turn).
 
-| Trạng thái UI | Bằng chứng | Biểu hiện |
-| --- | --- | --- |
-| Đang gọi model | Function hook `turn.step` đang mở; có request ID và dấu bắt đầu/kết thúc | Tại bàn, nhịp xử lý nhẹ |
-| Đang xử lý | Agent đang chạy nhưng không có tool/model request đang mở được quan sát | Tại bàn; nhãn suy ra, không tạo nội dung suy nghĩ |
-| Đọc / tìm kiếm | Read, Glob, Grep hoặc tool tìm kiếm được ghi nhận | Tới thư viện, biểu tượng đọc |
-| Chỉnh sửa | Edit, Write và tool sửa tệp được ghi nhận | Tại bàn, gõ máy |
-| Chạy lệnh / dùng tool | Bash hoặc tool tương ứng đang mở | Tới khu terminal |
-| Phối hợp | Agent/Task đang chạy | Tới bảng phối hợp |
-| Chờ bạn | Permission/input wait được collector ghi nhận | Khu chờ, dấu chú ý |
-| Tạm nghỉ / đã kết thúc | Turn/agent/session lifecycle | Phòng nghỉ, nhãn riêng cho idle và completed |
-| Dữ liệu cũ / mất kết nối | Quá ngưỡng sự kiện hoặc mất nguồn cập nhật | Giữ thông tin cuối, dừng hoạt ảnh làm việc và cảnh báo |
+For shell activity, the collector keeps at most the first program name from a command, not its arguments. The office cannot infer whether a command built, tested, or deployed software. A task may come from the agent's recorded description or an in-progress task assigned by ID or unique name.
 
-`turn.step` là khoảng gửi yêu cầu và nhận phản hồi từ model, **không đồng nghĩa toàn bộ thời gian đó là suy nghĩ nội bộ**. Module chỉ lưu timestamp, request ID, session/agent ID và model khi có. Nó chuyển tiếp nguyên stream bằng `yield* next(e)`; không đọc hay lưu các chunk, prompt hoặc suy luận. Xem [Follow a turn — tài liệu chính thức](https://code.claude.com/docs/en/plugins/mods/events#follow-a-turn).
+## Capacity and updates
 
-Collector chỉ giữ tên chương trình shell đầu tiên, nên không đoán một lệnh Bash là test, build hay deploy từ các tham số đã bị bỏ. Task và bong bóng hoạt động lấy từ metadata được ghi nhận; không tạo câu tự sự cho agent.
+The map shows up to **12 agents**. Waiting and error phases take priority, followed by active work. The roster includes agents outside the map and reports how many are omitted. Counts use the full filtered set, not just the visible characters.
 
-## Tương tác
+The office receives a snapshot about every two seconds. A quick tool call can finish between snapshots and appear only in history. Stale or disconnected data stops activity animation and leaves the last known state visible. Pausing the display does not pause Claude Code. Resuming applies the latest buffered update.
 
-- Chọn nhân vật hoặc tên trong roster để xem công việc, bằng chứng trạng thái, tool và usage.
-- Lọc dự án, phiên hoặc tìm agent/task/tool.
-- Hiển thị tối đa 12 nhân vật trên bản đồ, ưu tiên cần chú ý và đang làm; roster giữ các agent vượt giới hạn và thông báo rõ số lượng.
-- Trạng thái cập nhật từ cùng API/SSE của dashboard, gần thời gian thực với nhịp 2 giây. Tool rất nhanh có thể chỉ xuất hiện trong lịch sử, không kịp có hoạt ảnh riêng.
-- Tạm dừng màn hình không dừng Claude. Bản cập nhật mới được giữ lại và hiện khi tiếp tục.
-- Hỗ trợ giao diện sáng/tối, bàn phím và `prefers-reduced-motion`.
+## Implementation and design references
 
-## Demo
+The [office model](../plugin/web/office-model.mjs) derives phases, evidence, stable identities, and graph relationships. [Office rendering](../plugin/web/office.js) uses the [HTML layout](../plugin/web/office.html), [styles](../plugin/web/office.css), and [original SVG floor plan](../plugin/web/office-scene.svg). The [replay generator](../plugin/lib/office-demo.mjs) constructs sample frames separately from live journals.
 
-`/office?demo=1` sử dụng 14 bước mẫu, có nút phát/dừng, chuyển bước và thanh tiến trình. Các bước được tạo từ event prefixes qua cùng reducer, cộng thêm model request mẫu. Demo được gắn nhãn trong cả API và UI; không ghi vào nhật ký hoặc thay thế dữ liệu thật khi mất kết nối.
+The design review on November 23, 2026, drew on these interaction patterns:
 
-`npm run preview` tạo hai HTML độc lập trong `artifacts/`. Bản office chứa cả dữ liệu, code, CSS và vector artwork; không cần network khi xem. Liên kết qua lại giữa hai HTML hoạt động khi chúng ở cùng thư mục.
+| Reference | Design decision |
+| --- | --- |
+| [Pixel Agents](https://github.com/pixel-agents-hq/pixel-agents) | Keep avatars recognizable across activity changes and make requests for input easy to spot. |
+| [Star Office UI](https://github.com/ringhyacinth/Star-Office-UI/blob/master/README.en.md) | Map activity to rooms while keeping status readable in text. Use original artwork. |
+| [Agents Office](https://github.com/cernadasjuan/agents-office) | Associate tools with workstations. Use a fixed 2D view so users do not need to operate a camera. |
 
-## Cấu trúc bổ sung
-
-- `plugin/web/office.html`, `office.css`, `office.js`: cửa sổ và tương tác.
-- `plugin/web/office-scene.svg`: artwork nguyên bản.
-- `plugin/web/office-model.mjs`: ánh xạ snapshot → phase, bằng chứng, khu vực và danh tính nhân vật.
-- `plugin/lib/office-demo.mjs`: replay mẫu tách khỏi dữ liệu thật.
-- `agent.modelActivity`: phần bổ sung tùy chọn của snapshot v1; `null` nếu chưa quan sát được.
-- `/api/office-demo`: chỉ trả replay mẫu; `/api/state` và `/api/events` tiếp tục phục vụ dữ liệu của dashboard.
-
-## Phạm vi xác minh
-
-Có kiểm tra state mapping, source staleness, danh tính, overflow, native stream pass-through, thứ tự model events, MIME và route assets, sample/live separation. Artwork SVG được render và kiểm tra trực quan riêng. Không coi kiểm tra asset này là xác nhận toàn bộ layout HTML hoặc tương thích Claude Code thật; xem `verification.md`.
+The office does not bundle code, sprites, audio, or artwork from these projects. See the [verification record](verification.md) for the distinction between sample replay checks and live runtime testing.

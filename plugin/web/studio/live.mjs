@@ -1,5 +1,9 @@
-import { assertSnapshot, liveView, motionState, series, BIN_MS, BIN_COUNT, projectGroups, projectSessions, eventSeries, freshEvents, createStudioClock, taskDependencies, constellationSignals } from './live-model.mjs';
+import { assertSnapshot, liveView, motionState, series, BIN_MS, BIN_COUNT, projectGroups, projectSessions, eventSeries, freshEvents, createStudioClock, taskDependencies, constellationSignals, callChart, callLinks,
+  OUTCOME_COLS, ISSUE_LIMIT, toolOutcomes, toolEvidence, outcomeSignal, observedIssues, issueContext } from './live-model.mjs';
 
+import { createLanguage } from './i18n.mjs';
+
+const { t:tr, count, format, locale, warning, bind } = createLanguage();
 const $ = id => document.getElementById(id);
 function el(tag, value, css) {
   const n = document.createElement(tag);
@@ -7,30 +11,25 @@ function el(tag, value, css) {
   if (css) n.className = css;
   return n;
 }
-const format = n => Number.isFinite(n) ? n.toLocaleString('vi-VN') : '—';
 const percent = n => Number.isFinite(n) ? format(n) + '%' : '—';
-let localClock = createStudioClock();
+let localClock = createStudioClock(locale());
 let zoneOffset = new Date().getTimezoneOffset();
 const clock = ts => localClock.time(ts);
 function updateClock() {
   const now = new Date();
   // Reuse cached formatters, but pick up an OS offset change without a reload.
   if (now.getTimezoneOffset() !== zoneOffset) {
-    localClock = createStudioClock();
+    localClock = createStudioClock(locale());
     zoneOffset = now.getTimezoneOffset();
     if (current) render();
   }
   const header = $('local-clock');
   header.textContent = clock(now);
-  header.title = localClock.zone || 'Giờ địa phương';
+  header.title = localClock.zone || tr('localTime');
 }
-const statusNames = new Map(Object.entries({
-  running:'Đang chạy', waiting:'Chờ bạn', idle:'Tạm nghỉ', completed:'Kết thúc',
-  unknown:'Chưa rõ', error:'Lỗi', success:'Thành công', cancelled:'Đã ngắt',
-  denied:'Từ chối', pending:'Chưa làm', in_progress:'Đang làm',
-}));
-const status = s => statusNames.get(s) ?? 'Chưa rõ';
-const label = item => item.stale ? 'Dữ liệu cũ' : status(item.agent.status);
+const states = new Set(['running','waiting','idle','completed','unknown','error','success','cancelled','denied','pending','in_progress']);
+const status = s => tr(states.has(s) ? s : 'unknown');
+const label = item => item.stale ? tr('stale') : status(item.agent.status);
 const demo = new URLSearchParams(location.search).get('demo') === '1';
 const query = demo ? '?demo=1' : '';
 const streamPath = '/api/events' + (demo ? query : '?transport=shared');
@@ -47,8 +46,8 @@ let projectKey = '', projectList = '', projectOptions = [], connectedAgent, conn
 const data = () => view?.selected ?? {};
 const num = n => n >= 100000 ? (n/1000).toFixed(0) + 'k' : format(n);
 const tokens = item => [
-  ['Đầu vào', format(item.tokens?.input)], ['Đầu ra',format(item.tokens?.output)],
-  ['Đọc cache',format(item.tokens?.cacheRead)], ['Ghi cache',format(item.tokens?.cacheWrite)],
+  [tr('input'), format(item.tokens?.input)], [tr('output'),format(item.tokens?.output)],
+  [tr('cacheRead'),format(item.tokens?.cacheRead)], [tr('cacheWrite'),format(item.tokens?.cacheWrite)],
 ];
 const cost = item => item.costIncomplete || !Number.isFinite(item.costUsd) ? '—' :
   '≈ ' + format(item.costUsd) + ' USD';
@@ -56,15 +55,16 @@ const cost = item => item.costIncomplete || !Number.isFinite(item.costUsd) ? '�
 function show(title, ...parts) {
   $('modal-title').textContent = title;
   $('content').replaceChildren(...parts);
-  modal.showModal();
+  if (!modal.open) modal.showModal();
+  else $('close').focus?.({preventScroll:true});
   modal.scrollTop = 0;
   stopAnimation();
 }
-function rows(items, empty = 'Chưa ghi nhận dữ liệu.', project = item => item) {
+function rows(items, empty = tr('noRecords'), project = item => item) {
   if (!items.length) return el('p', empty);
   const box = el('div', null, 'records');
   let count = 0;
-  const more = el('button', 'Xem thêm', 'btn');
+  const more = el('button', tr('more'), 'btn');
   function append() {
     more.remove();
     for (const [key, value] of items.slice(count, count + 50).map(project)) {
@@ -84,12 +84,12 @@ function detail() {
   const { agent, session } = data();
   if (!agent) return;
   show(agent.name, el('p', session.project + ' · ' + session.id),
-    rows([['Agent ID',agent.id],['Trạng thái ghi nhận',status(agent.status)],
-      ['Model',agent.model],['Nhiệm vụ',agent.task],['Agent cha',agent.parentId],
-      ['Lần cuối',localClock.detail(agent.lastEventAt)],
-      ['Tool / lỗi',format(agent.toolCalls) + ' / ' + format(agent.errors)], ...tokens(agent)]),
-    el('h3','Tệp đã ghi nhận'), rows(agent.files.map((file,i) => [i+1,file])),
-    el('h3','Lịch sử công cụ'),rows(toolRows(agent)));
+    rows([['Agent ID',agent.id],[tr('recordedStatus'),status(agent.status)],
+      ['Model',agent.model],[tr('tasks'),agent.task],[tr('parent'),agent.parentId],
+      [tr('lastSeen'),localClock.detail(agent.lastEventAt)],
+      [tr('toolErrors'),format(agent.toolCalls) + ' / ' + format(agent.errors)], ...tokens(agent)]),
+    el('h3',tr('files')), rows(agent.files.map((file,i) => [i+1,file])),
+    el('h3',tr('toolHistory')),rows(toolRows(agent)));
 }
 
 // The dialog is a snapshot. If new data arrives while open, re-select by
@@ -100,7 +100,7 @@ function focusSession(session, key = null) {
   const scope = $('scope');
   if (!projectSessions(current, projectKey).some(s => s.id === session.id)) {
     projectKey = '';
-    scope.replaceChildren(new Option('Phiên ngoài phạm vi', session.id));
+    scope.replaceChildren(new Option(tr('outOfScope'), session.id));
   }
   scope.value = session.id;
   sessionList = '';
@@ -108,7 +108,7 @@ function focusSession(session, key = null) {
   $('search').value = '';
   render();
   if (key && view.selected?.key === key) detail();
-  else if (key) show('Agent không còn trong snapshot', el('p','Chọn agent khác trong danh sách.'));
+  else if (key) show(tr('absentAgent'), el('p',tr('pickOther')));
 }
 
 function choices(items, empty) {
@@ -126,10 +126,10 @@ function choices(items, empty) {
 function explore() {
   if (!view) return;
   const entries = view.sessions.map(s => [s.project + ' · ' + s.id,
-    [status(s.status), s.agents.length + ' agent', 'Context: ' + percent(s.contextPercent),
-      'Chi phí: ' + cost(s), ...tokens(s).map(pair => pair.join(': '))].join(' · '), () => focusSession(s)]);
-  show('Các phiên đã chọn', el('small','Chọn một phiên để lọc toàn bộ Studio. Chỉ nhóm các phiên có cùng tên dự án và thư mục được ghi nhận.'),
-    choices(entries,'Không có phiên trong phạm vi này.'));
+    [status(s.status), count('countAgents',s.agents.length), tr('context') + ': ' + percent(s.contextPercent),
+      tr('cost') + ': ' + cost(s), ...tokens(s).map(pair => pair.join(': '))].join(' · '), () => focusSession(s)]);
+  show(tr('sessionSelection'), el('small',tr('scopeInfo')),
+    choices(entries,tr('emptyScope')));
 }
 
 function concerns() {
@@ -141,40 +141,75 @@ function concerns() {
 
 function dependencyText({waiting,unknown}, compact = false) {
   return [
-    waiting.length ? 'Chờ ' + (compact ? waiting.length : waiting.map(t => '#' + t.id + ' ' + t.subject).join(', ')) : '',
-    unknown.length ? 'Chưa rõ ' + (compact ? unknown.length : unknown.map(id => '#' + id).join(', ')) : '',
+    waiting.length ? tr('blocked') + ' ' + (compact ? waiting.length : waiting.map(t => '#' + t.id + ' ' + t.subject).join(', ')) : '',
+    unknown.length ? tr('unknown') + ' ' + (compact ? unknown.length : unknown.map(id => '#' + id).join(', ')) : '',
   ].filter(Boolean).join(' · ');
 }
 
 function inspect() {
   if (!view) return;
   const {agents,tasks} = concerns();
-  show('Cần xem', el('small','Theo trạng thái cuối cùng trong snapshot lúc ' + clock(current.generatedAt) +
-    '. Chọn agent để xem chi tiết, hoặc chọn nhiệm vụ để lọc theo phiên.'),
-    el('h3','Agent chờ bạn hoặc báo lỗi'),
+  show(tr('attention'), el('small',tr('inspectGuide').replace('{time}', clock(current.generatedAt))),
+    panelLink(tr('issues') + ' ↗', issues),
+    el('h3',tr('agentsNeedingAttention')),
     choices(agents.map(item => [item.agent.name + ' · ' + status(item.agent.status),
-      [item.session.project, item.session.id, item.stale ? 'Dữ liệu cũ' : '', item.agent.task].filter(Boolean).join(' · '),
-      () => focusSession(item.session,item.key)]),'Không có agent đang chờ hoặc báo lỗi.'),
-    el('h3','Nhiệm vụ có phụ thuộc'),
+      [item.session.project, item.session.id, item.stale ? tr('stale') : '', item.agent.task].filter(Boolean).join(' · '),
+      () => focusSession(item.session,item.key)]),tr('noAttention')),
+    el('h3',tr('dependencies')),
     choices(tasks.map(item => [item.task.subject,
       [item.session.project,item.session.id,dependencyText(item)].join(' · '),
-      () => focusSession(item.session)]),'Không có nhiệm vụ chờ phụ thuộc.'));
+      () => focusSession(item.session)]),tr('noBlocked')));
+}
+
+function panelLink(text, action) {
+  const button = el('button',text,'btn evidence-link');
+  button.type = 'button';
+  button.onclick = action;
+  return button;
+}
+
+function issues() {
+  if (!view) return;
+  const {items,total} = observedIssues(view.sessions);
+  show(tr('issues'), el('small',count('retained',total) +
+    (total > ISSUE_LIMIT ? ' · ' + count('issueLimit',ISSUE_LIMIT) : '') + '. ' + tr('issueInfo')),
+    panelLink(tr('backToAttention'), inspect),
+    choices(items.map(item => {
+      const {event,session,agent} = item;
+      return [clock(event.timestamp) + ' · ' + status(event.status) + ' · ' + event.title,
+        [session.project,agent?.name ?? event.agentId ?? tr('session'), event.detail].filter(Boolean).join(' · '),
+        () => showIssue(item)];
+    }), tr('noIssues')));
+}
+
+function showIssue(item) {
+  const {session,agent,event} = item;
+  show(tr('evidence') + ' · ' + event.title, el('small',session.project + ' · ' + session.id + ' · ' +
+    (agent?.name ?? event.agentId ?? tr('session'))),
+    rows([[tr('recordedAt'), localClock.detail(event.timestamp)], [tr('eventStatus'),status(event.status)],
+      [tr('recordedDetails'),event.detail]]),
+    el('h3',agent ? tr('agentContext') : tr('sessionContext')),
+    rows(issueContext(item), tr('noContext'), e => [
+      (e.id === event.id && e.agentId === event.agentId ? '▶ ' : '') + eventRow(e)[0],
+      eventRow(e)[1],
+    ]),
+    panelLink(tr('backToIssues'), issues));
 }
 
 function selectedLog() {
   const {agent,session} = data();
   if (!agent) return;
-  show('Nhật ký · ' + agent.name, el('small',session.project + ' · ' + session.id),
+  show(tr('log') + ' · ' + agent.name, el('small',session.project + ' · ' + session.id),
     rows(agent.events,undefined,e => eventRow({...e,project:session.project,sessionId:session.id})));
 }
 
-const kpis = ['Phiên','Agent','Chạy','Chờ bạn','Tool'].map(title => {
+const kpis = ['sessions','agents','active','waiting','calls'].map(key => {
   const button = el('button',null,'kpi');
-  const value = el('b','—');
-  button.append(el('span', title), value);
-  button.onclick = title === 'Chờ bạn' ? inspect : explore;
+  const value = el('b','—'), name = el('span',tr(key));
+  button.append(name, value);
+  button.onclick = key === 'waiting' ? inspect : explore;
   $('kpis').append(button);
-  return value;
+  return {key,name,value};
 });
 function graph(bins, color) {
   const ns = 'http://www.w3.org/2000/svg';
@@ -210,37 +245,49 @@ function graph(bins, color) {
   }
   return svg;
 }
-const charts = series.map(([name,color,accepts],i) => {
+const charts = series.map(([nameKey,color,accepts],i) => {
   const chart = el('button',null,'chart');
-  const title = el('span',null,'line'), count = el('span','—'), spark = el('span',null,'graph');
+  const title = el('span',null,'line'), total = el('span','—'), spark = el('span',null,'graph');
   chart.style.setProperty('--accent', color);
-  title.append(el('span',name),count);
+  const name = el('span',tr(nameKey));
+  title.append(name,total);
   chart.append(title,spark);
   $('graphs').append(chart);
   chart.onclick = () => {
     if (!view) return;
     const now = view.now;
+    const ends = [];
     const results = view.events.filter(e => {
-      const age = now - Date.parse(e.timestamp);
-      return age >= 0 && age < BIN_MS*BIN_COUNT && accepts(e);
+      const age = now - e.at;
+      if (!(age >= 0 && age < BIN_MS*BIN_COUNT)) return false;
+      if (accepts(e)) return true;
+      if (callChart(e.type) === i) ends.push(e);
+      return false;
     });
     const big = el('div',null,'graph');
     big.append(graph(view.bins[i],color));
-    show(name, el('p', format(results.length) + ' sự kiện còn trong lịch sử của 5 phút gần nhất. Mỗi khoảng rộng 10 giây.'),big,rows(results,undefined,eventRow));
+    show(tr(nameKey), el('p', count('countChart',results.length)),big,rows(results,undefined,eventRow),
+      ...(ends.length ? [el('p',tr('callEnds')),rows(ends,undefined,eventRow)] : []));
   };
   let previous = '', highlighted = false;
-  return (bins, active) => {
+  function updateLabel() {
+    name.textContent = tr(nameKey);
+    chart.title = highlighted ? tr('chartTitle') : name.textContent;
+  }
+  function plot(bins, active) {
     if (active !== highlighted) {
       highlighted = active;
       chart.classList.toggle('active',active);
-      chart.title = active ? 'Tín hiệu gần nhất của agent đã chọn · Số liệu theo bộ lọc' : name;
+      updateLabel();
     }
     const key = bins?.join(',') ?? 'none';
     if (key === previous) return;
     previous = key;
-    count.textContent = bins ? format(bins.reduce((a,b) => a+b,0)) : '—';
+    total.textContent = bins ? format(bins.reduce((a,b) => a+b,0)) : '—';
     spark.replaceChildren(...(bins ? [graph(bins,color)] : []));
-  };
+  }
+  updateLabel();
+  return {chart, plot, relabel() { previous = ''; updateLabel(); }};
 });
 
 function pin(item) {
@@ -259,7 +306,7 @@ function roster() {
   const q = $('search').value.trim().toLocaleLowerCase('vi');
   const filtered = view.agents.filter(({agent:a,session:s}) =>
     !q || [a.name,a.id,a.model,s.project,s.id].some(v => v?.toLocaleLowerCase('vi').includes(q)));
-  $('agentCount').textContent = filtered.length + ' / ' + view.agents.length;
+  $('agentCount').textContent = format(filtered.length) + ' / ' + format(view.agents.length);
   const key = JSON.stringify(filtered.map(a => [a.key,a.agent.name,a.session.project,label(a)]));
   const box = $('roster');
   if (key !== rosterKey) {
@@ -280,7 +327,7 @@ function roster() {
       button.onclick = () => pin(item);
       return button;
     });
-    box.replaceChildren(...(buttons.length ? buttons : [el('small', q ? 'Không có kết quả.' : 'Chưa có agent.', 'muted')]));
+    box.replaceChildren(...(buttons.length ? buttons : [el('small', q ? tr('noResults') : tr('noAgents'), 'muted')]));
     buttons.find(b => b.dataset.key === focused)?.focus({preventScroll:true});
   }
   for (const button of box.querySelectorAll('button')) {
@@ -296,16 +343,97 @@ function toolRows(agent) {
 }
 function eventRow(e) {
   return [clock(e.timestamp) + ' · ' + e.title,
-    [e.project, e.sessionId, e.agentId, e.status, e.detail].filter(Boolean).join(' · ')];
+    [e.project, e.sessionId, e.agentId, states.has(e.status) ? status(e.status) : e.status, e.detail].filter(Boolean).join(' · ')];
 }
+const outcomeGlyphs = {
+  success:'✓', error:'!', denied:'×', cancelled:'■', running:'▶', unknown:'?',
+};
+let outcomeSlots = [], outcomeNodes = new Map(), outcomeTab;
+
+function showTool(item) {
+  const {session,agent,tool} = item;
+  show(tool.name + ' · ' + status(tool.status), el('small',session.project + ' · ' + session.id + ' · ' + agent.name),
+    rows([[tr('startedAt'),localClock.detail(tool.startedAt)], [tr('endedAt'),localClock.detail(tool.endedAt)],
+      [tr('duration'), Number.isFinite(tool.durationMs) ? format(tool.durationMs) + ' ms' : null],
+      [tr('recordedDetails'),tool.summary]]),
+    el('p',tool.status === 'success' ? tr('returned') :
+      tool.status === 'unknown' ? tr('unconfirmed') : tr('asRecorded')),
+    el('h3',tr('matching')),
+    rows(toolEvidence(item), tr('notMatched'), eventRow));
+}
+
+function setOutcomeTab(key, focus = false) {
+  outcomeTab = key;
+  for (const [id,button] of outcomeNodes) button.tabIndex = id === key ? 0 : -1;
+  if (focus) outcomeNodes.get(key)?.focus();
+}
+
+function outcomeGrid() {
+  const {agent} = data();
+  const grid = $('tool-grid'), caption = $('outcome-caption');
+  outcomeSlots = toolOutcomes(view.selected);
+  caption.textContent = agent && outcomeSlots.length
+    ? count('countRecent',outcomeSlots.length) + ' · ' + agent.name
+    : agent ? tr('noTools') + ' · ' + agent.name : tr('unselected');
+  caption.title = caption.textContent;
+  const signature = JSON.stringify(outcomeSlots.map(({key}) => key));
+  const layoutChanged = panelKeys.get('tool-grid') !== signature;
+  const restore = layoutChanged && !modal.open && Array.from(outcomeNodes.values()).includes(document.activeElement);
+  if (layoutChanged) {
+    stopOutcomeEffect();
+    panelKeys.set('tool-grid',signature);
+    const nodes = new Map();
+    for (const {key} of outcomeSlots) {
+      const button = outcomeNodes.get(key) ?? el('button',null,'outcome-tile');
+      button.type = 'button';
+      button.onfocus = () => setOutcomeTab(key);
+      button.onclick = () => {
+        const item = outcomeSlots.find(item => item.key === key);
+        if (item) showTool(item);
+      };
+      button.onkeydown = e => {
+        const i = outcomeSlots.findIndex(item => item.key === key);
+        const last = outcomeSlots.length-1;
+        const move = {ArrowRight:i+1, ArrowLeft:i-1, ArrowDown:i+OUTCOME_COLS, ArrowUp:i-OUTCOME_COLS, Home:0, End:last};
+        if (!Object.hasOwn(move,e.key)) return;
+        e.preventDefault();
+        const target = outcomeSlots[Math.min(last,Math.max(0,move[e.key]))];
+        if (target) setOutcomeTab(target.key,true);
+      };
+      nodes.set(key,button);
+    }
+    outcomeNodes = nodes;
+    grid.replaceChildren(...nodes.values());
+    grid.hidden = !nodes.size;
+    const retained = nodes.has(outcomeTab);
+    setOutcomeTab(retained ? outcomeTab : outcomeSlots[0]?.key, restore && retained);
+    if (restore && !retained) document.querySelector('[data-panel="events"]').focus();
+  }
+  for (const {key,tool} of outcomeSlots) {
+    const button = outcomeNodes.get(key);
+    const state = Object.hasOwn(outcomeGlyphs,tool.status) ? tool.status : 'unknown';
+    const desc = [tool.name,status(state),clock(tool.startedAt ?? tool.endedAt),tool.summary].filter(Boolean).join(' · ');
+    if (button.dataset.state !== state) {
+      button.dataset.state = state;
+      button.textContent = outcomeGlyphs[state];
+    }
+    if (button.title !== desc) { button.title = desc; button.setAttribute('aria-label', desc); }
+  }
+  // Open the existing broad log separately. The tile grid always describes
+  // one agent; the link and the six charts continue to respect session filters.
+  const source = document.querySelector('[data-panel="events"]');
+  source.onclick = () => show(tr('allEvents'), el('small', tr('filteredSessions') + ' · ' +
+    clock(current?.generatedAt)), rows(view.events,undefined,eventRow));
+}
+
 function panel(id, values, empty, expanded = () => rows(values,empty)) {
   // Bind details to the newest snapshot even when its five visible rows match.
   const button = document.querySelector('[data-panel="'+id+'"]');
   button.onclick = () => show(button.querySelector('b').textContent,
-    el('small', 'Tại ' + clock(current?.generatedAt) + ' · ' + (['calls','events'].includes(id) ?
-      'Các phiên đã chọn' : data().session?.project ?? 'Chưa chọn phiên')),expanded());
+    el('small', tr('asOf') + ' ' + clock(current?.generatedAt) + ' · ' + (['calls','events'].includes(id) ?
+      tr('sessionSelection') : data().session?.project ?? tr('sessionUnset'))),expanded());
   const visible = values.slice(0,5);
-  const signature = JSON.stringify(visible);
+  const signature = JSON.stringify([visible,empty]);
   if (panelKeys.get(id) === signature) return;
   panelKeys.set(id, signature);
   const items = visible.map(([key,value,ratio]) => {
@@ -325,7 +453,7 @@ function panel(id, values, empty, expanded = () => rows(values,empty)) {
 // Bin heights come only from retained counts. An empty bin has no mark.
 function ticks(id, bins, title) {
   const box = $(id);
-  const signature = bins.join(',');
+  const signature = title + bins.join(',');
   if (panelKeys.get(id) === signature) return;
   panelKeys.set(id,signature);
   const peak = Math.max(0,...bins);
@@ -353,20 +481,20 @@ function signals() {
     $('focus-session').textContent = session.project + ' · ' + session.id;
     $('focus-tool').textContent = tool?.name ?? label(view.selected);
     focus.title = [agent.name, session.project, session.id, agent.id, toolLabel].join(' · ');
-    focus.setAttribute('aria-label', 'Chi tiết ' + focus.title);
+    focus.setAttribute('aria-label', tr('detail') + ' ' + focus.title);
   }
-  $('headline').textContent = latest ? [clock(latest.timestamp),session.project,agent.name,latest.title].join('  ·  ') : 'Chưa có sự kiện';
+  $('headline').textContent = latest ? [clock(latest.timestamp),session.project,agent.name,latest.title].join('  ·  ') : tr('noEvent');
   $('latest').disabled = !latest;
   $('explore').disabled = !view.sessions.length;
-  $('explore').textContent = 'Xem ' + format(view.sessions.length)+' phiên ↗';
+  $('explore').textContent = count('countSessions',view.sessions.length);
   const {agents,tasks} = concerns();
   $('inspect').disabled = !view.sessions.length;
-  $('inspect').textContent = 'Cần xem · ' + (agents.length+tasks.length) + ' ↗';
+  $('inspect').textContent = tr('attention') + ' · ' + format(agents.length+tasks.length) + ' ↗';
   $('inspect').dataset.hot = String(agents.length + tasks.length > 0);
   const model = agent ? eventSeries(agent.events,view.now)[2] : [];
-  ticks('requests',model,'Lượt gọi model của agent trong 5 phút · 10 giây mỗi cột');
+  ticks('requests',model,tr('modelTicks'));
   const combined = view.bins[0].map((n,i) => n + view.bins[1][i] + view.bins[5][i]);
-  ticks('activity',combined,'Sự kiện bắt đầu, thành công, lỗi hoặc bị từ chối của công cụ trong 5 phút');
+  ticks('activity',combined,tr('activityTicks'));
   $('pulse').hidden = $('activity').hidden;
   $('pulse-count').textContent = format(combined.reduce((a,b) => a+b,0));
   $('pulse').title = $('activity').title;
@@ -379,16 +507,16 @@ function handoffs(session, selected) {
   const names = new Map(session?.agents.map(a => [a.id, a.name]));
   const children = session?.agents.filter(a => a.parentId) ?? [];
   const parent = a => names.get(a.parentId) ?? a.parentId;
-  const empty = 'Chưa ghi nhận quan hệ cha – con.';
+  const empty = tr('noLinks');
   const button = document.querySelector('[data-panel="links"]');
-  button.onclick = () => show('Điều phối', el('small',session?.project),
+  button.onclick = () => show(tr('handoffs'), el('small',session?.project),
     choices(children.map(child => [
       parent(child) + ' → ' + child.name, [child.id,status(child.status),child.task].filter(Boolean).join(' · '),
       () => focusSession(session, JSON.stringify([session.id,child.id])),
     ]),empty));
   const visible = children.slice(0,5);
   if (selected?.parentId && !visible.includes(selected)) visible[4] = selected;
-  const key = JSON.stringify([session?.id,selected?.id,visible.map(a => [a.id,a.name,a.parentId,parent(a)])]);
+  const key = JSON.stringify([session?.id,selected?.id,visible.length ? '' : empty,visible.map(a => [a.id,a.name,a.parentId,parent(a)])]);
   if (key === linkKey) return;
   linkKey = key;
   branches.clear();
@@ -429,6 +557,7 @@ function handoffs(session, selected) {
 }
 
 const effects = new Map();
+let highlightedTile;
 function play(node, keys, duration) {
   if (!node?.animate) return;
   effects.get(node)?.cancel();
@@ -436,19 +565,61 @@ function play(node, keys, duration) {
   effects.set(node,fx);
   fx.onfinish = () => { if (effects.get(node) === fx) effects.delete(node); };
 }
+function stopOutcomeEffect() {
+  for (const node of [highlightedTile,$('outcome-trail')]) {
+    effects.get(node)?.cancel();
+    effects.delete(node);
+  }
+  highlightedTile = null;
+}
 function stopEffects() {
   orbit.clearSignals?.();
   for (const fx of effects.values()) fx.cancel();
   effects.clear();
+  highlightedTile = null;
+}
+function traceOutcome(tile) {
+  const route = $('outcome-trail');
+  const node = Array.from($('node-layer').children)
+    .find(button => !button.hidden && button.dataset.key === view.selected?.key);
+  if (view.selected?.stale || !route?.animate || !node || !document.elementFromPoint ||
+      document.body.classList.contains('full')) return;
+  const center = element => {
+    const box = element.getBoundingClientRect();
+    const x = box.left + box.width/2, y = box.top + box.height/2;
+    const top = document.elementFromPoint(x,y);
+    return box.width && box.height && element.contains(top) ? [x,y] : null;
+  };
+  const start = center(node), end = center(tile);
+  if (!start || !end) return;
+  const [a,b] = start, [x,y] = end, m = (b+y)/2;
+  route.setAttribute('d','M '+a+' '+b+' C '+a+' '+m+' '+x+' '+m+' '+x+' '+y);
+  play(route,[{strokeDashoffset:0,opacity:.85},
+    {strokeDashoffset:-.87,opacity:.85,offset:.85},
+    {strokeDashoffset:-.99,opacity:0}],520);
 }
 function changedSignals(previous) {
   const events = freshEvents(previous,view);
   if (!events.length) return;
   orbit.signal?.(constellationSignals(events,view.map));
+  const links = callLinks(events,view.map,previous.events);
+  for (const i of orbit.link?.(links) ?? []) {
+    const color = series[i][1];
+    play(charts[i].chart,[{boxShadow:'inset 3px 0 0 '+color+', inset 18px 0 26px '+color+'38'},
+      {boxShadow:'inset 3px 0 0 transparent, inset 18px 0 26px transparent'}],950);
+  }
   const {agent,session} = data();
   const sameAgent = e => e.agentId === agent?.id && e.sessionId === session?.id;
   if (events.some(sameAgent))
     play($('headline'),[{opacity:.35,transform:'translateY(7px)'},{opacity:1,transform:'none'}],320);
+  const tile = outcomeNodes.get(outcomeSignal(events,outcomeSlots));
+  if (tile) {
+    stopOutcomeEffect();
+    highlightedTile = tile;
+    traceOutcome(tile);
+    play(tile,[{boxShadow:'inset 0 0 0 2px #ffdb91'},
+      {boxShadow:'inset 0 0 0 2px #ffdb9100'}],460);
+  }
   if (events.some(e => [0,1,5].some(i => series[i][2](e)))) {
     play($('pulse-count'),[
       {boxShadow:'0 0 0 0 #ff8498b3, 0 0 0 1px #ff849880'},
@@ -468,8 +639,8 @@ function changedSignals(previous) {
   const currentEvent = events.find(sameAgent);
   const panelId = currentEvent && (currentEvent.type.startsWith('model.') ? 'models' :
     currentEvent.type.startsWith('tool.') ? 'trace' : ['agent.start','agent.end'].includes(currentEvent.type) ? 'links' :
-    currentEvent.type === 'task.update' ? 'tasks' : currentEvent.type === 'usage' ? 'tokens' : 'events');
-  if (panelId) play($(panelId).parentElement,
+    currentEvent.type === 'task.update' ? 'tasks' : currentEvent.type === 'usage' ? 'tokens' : 'tool-grid');
+  if (panelId) play($(panelId)?.parentElement,
     [{boxShadow:'inset 0 0 0 1px #ffcd77cc, inset 0 0 28px #ffcd771b'},
       {boxShadow:'inset 0 0 0 1px #ffcd7700, inset 0 0 28px #ffcd7700'}],1250);
 }
@@ -480,27 +651,27 @@ function panels() {
   for (const {agent} of view.agents) for (const t of agent.tools)
     allTools.set(t.name, (allTools.get(t.name) ?? 0)+1);
   const ranked = [...allTools].sort((a,b) => b[1]-a[1]);
-  panel('calls',ranked.map(([k,v]) => [k,format(v),v/ranked[0][1]]),'Chưa ghi nhận lần gọi công cụ nào.');
+  panel('calls',ranked.map(([k,v]) => [k,format(v),v/ranked[0][1]]),tr('noCalls'));
   const tasks = taskDependencies(s);
-  panel('tasks',tasks.map(t => [t.task.subject,dependencyText(t,true) || status(t.task.status)]),'Phiên chưa có nhiệm vụ được ghi nhận.',
+  panel('tasks',tasks.map(t => [t.task.subject,dependencyText(t,true) || status(t.task.status)]),tr('noTasks'),
     () => rows(tasks.map(t => ['#' + t.task.id + ' ' + t.task.subject,
       [status(t.task.status),t.task.owner,dependencyText(t)].filter(Boolean).join(' · ')])));
-  panel('trace',a?.tools.map(t => [t.name, status(t.status)]) ?? [],'Agent chưa gọi công cụ.',() => rows(a ? toolRows(a) : []));
+  panel('trace',a?.tools.map(t => [t.name, status(t.status)]) ?? [],tr('noTrace'),() => rows(a ? toolRows(a) : []));
   const model = a?.modelActivity;
-  panel('models',a ? [['Agent',a.name],['Model',a.model ?? '—'],['Trạng thái',label(view.selected)],
-    ['Yêu cầu mở',format(model?.activeCount)],['Lần cuối',clock(a.lastEventAt)]] : [],'Chưa có agent.');
+  panel('models',a ? [['Agent',a.name],['Model',a.model ?? '—'],[tr('status'),label(view.selected)],
+    [tr('activeRequests'),format(model?.activeCount)],[tr('lastSeen'),clock(a.lastEventAt)]] : [],tr('noAgents'));
   const usage = ['input','output','cacheRead','cacheWrite'].map(key => a?.tokens?.[key]);
   const scale = Math.max(0,...usage.filter(Number.isFinite));
   panel('tokens',a ? tokens(a).map(([name,value],i) => [name,value,
-    scale > 0 && Number.isFinite(usage[i]) ? usage[i]/scale : null]) : [],'Chưa có dữ liệu token.');
+    scale > 0 && Number.isFinite(usage[i]) ? usage[i]/scale : null]) : [],tr('noTokens'));
   handoffs(s,a);
-  panel('events',view.events.slice(0,5).map(e => [e.title,clock(e.timestamp)]),'Chưa có sự kiện.',() => rows(view.events,undefined,eventRow));
+  outcomeGrid();
   const limitRow = (name,n) => [name,percent(n),Number.isFinite(n) ? n/100 : null];
-  panel('limits',s ? [['Dự án',s.project],limitRow('Context',s.contextPercent),['Chi phí',cost(s)],
-    ...s.rateLimits.map(r => limitRow(r.kind,r.percentUsed))] : [],'Chưa có dữ liệu phiên.');
+  panel('limits',s ? [[tr('project'),s.project],limitRow(tr('context'),s.contextPercent),[tr('cost'),cost(s)],
+    ...s.rateLimits.map(r => limitRow(r.kind,r.percentUsed))] : [],tr('noSessions'));
 }
 
-function render(incoming = false) {
+function render(incoming = false, relabel = false) {
   const previous = incoming ? view : null;
   if (!current) return;
   const projects = projectGroups(current);
@@ -511,8 +682,8 @@ function render(incoming = false) {
   if (groupSignature !== projectList) {
     projectList = groupSignature;
     projectOptions = projects.map(g => g.key);
-    filter.replaceChildren(new Option('Tất cả dự án',''),...projects.map((g,i) => new Option(g.label,String(i+1))));
-    if (missing) filter.add(new Option('Dự án ngoài phạm vi','missing'));
+    filter.replaceChildren(new Option(tr('allProjects'),''),...projects.map((g,i) => new Option(g.label,String(i+1))));
+    if (missing) filter.add(new Option(tr('filteredProject'),'missing'));
   }
   filter.value = missing ? 'missing' : projectKey ? String(index+1) : '';
   const available = projectSessions(current,projectKey);
@@ -521,49 +692,53 @@ function render(incoming = false) {
   if (signature !== sessionList) {
     sessionList = signature;
     const selected = scope.value;
-    scope.replaceChildren(new Option('Tất cả phiên',''), ...available.map(s =>
+    scope.replaceChildren(new Option(tr('allSessions'),''), ...available.map(s =>
       new Option(s.project + ' · ' + s.id.slice(0,10), s.id)));
     if (selected && !available.some(s => s.id === selected)) {
-      scope.add(new Option('Phiên ngoài phạm vi · ' + selected.slice(0,10), selected));
+      scope.add(new Option(tr('outOfScope') + ' · ' + selected.slice(0,10), selected));
     }
     scope.value = selected;
   }
-  const now = current.source.mode === 'demo' ? Date.parse(current.generatedAt) : frozenAt ?? Date.now();
-  view = liveView(current,scope.value,pinned,now,projectKey,view?.map);
-  nextAgeCheck = Date.now() + 4000;
-  if (pinned && pinned !== view.selected?.key) pinned = null;
-  kpis.forEach((k,i) => { k.textContent = num(view.totals[i]); k.title = format(view.totals[i]); });
+  if (!relabel) {
+    const now = current.source.mode === 'demo' ? Date.parse(current.generatedAt) : frozenAt ?? Date.now();
+    view = liveView(current,scope.value,pinned,now,projectKey,view?.map);
+    nextAgeCheck = Date.now() + 4000;
+    if (pinned && pinned !== view.selected?.key) pinned = null;
+  }
+  kpis.forEach(({value:k},i) => { k.textContent = num(view.totals[i]); k.title = format(view.totals[i]); });
   roster();
   panels();
   signals();
-  charts.forEach((plot,i) => plot(view.sessions.length ? view.bins[i] : null,view.signal === i));
+  charts.forEach(({plot},i) => plot(view.sessions.length ? view.bins[i] : null,view.signal === i));
   const labels = view.map.map(({key,agent,session,stale},i) => {
     const duplicate = view.map.some((other,j) => i !== j && other.agent.name === agent.name);
     const cap = duplicate ? 12 : 17;
     const name = agent.name.length > cap ? agent.name.slice(0,cap-1)+'…' : agent.name;
-    return {key, label:duplicate ? name+' · '+(i+1) : name, state:stale ? 'stale' : agent.status,
-      id:[agent.name,session.project,session.id,agent.id,stale ? 'Dữ liệu cũ' : status(agent.status)].join(' · ')};
+    const id = [agent.name,session.project,session.id,agent.id,stale ? tr('stale') : status(agent.status)].join(' · ');
+    return {key, ended:Boolean(agent.endedAt), label:duplicate ? name+' · '+(i+1) : name, state:stale ? 'stale' : agent.status,
+      id, ariaLabel:tr('select') + ' ' + id};
   });
   const key = JSON.stringify(labels);
   if (mapKey !== key) { mapKey = key; orbit.entries(labels); }
   align();
   $('current').firstElementChild.textContent = view.selected?.agent.name ?? '—';
   $('current').lastElementChild.textContent = view.selected
-    ? label(view.selected)+' · '+view.selected.session.project+' · '+view.selected.agent.toolCalls+' tool' : 'Chưa có agent';
-  $('follow').textContent = pinned ? 'Đã ghim' : 'Tự theo';
+    ? label(view.selected)+' · '+view.selected.session.project+' · '+count('countTools',view.selected.agent.toolCalls) : tr('noAgent');
+  $('follow').textContent = pinned ? tr('pin') : tr('follow');
   $('follow').setAttribute('aria-pressed',String(!pinned));
   $('follow').disabled = $('current').disabled = !view.selected;
   $('prev').disabled = $('next').disabled = view.agents.length < 2;
   $('empty').hidden = Boolean(view.selected);
-  $('empty-title').textContent = missing ? 'Dự án không còn trong snapshot' :
-    !view.sessions.length && scope.value ? 'Phiên không còn trong snapshot' :
-    view.sessions.length ? 'Chưa có agent cho phiên này' : 'Đang chờ Claude Code';
-  $('empty-body').textContent = (projectKey || scope.value) ? 'Chọn Tất cả dự án và Tất cả phiên để hiện lại dữ liệu.' :
-    'Nạp plugin với claude --plugin-dir ./plugin rồi yêu cầu Claude đọc README. Agent sẽ tự xuất hiện tại đây.';
-  $('meter').textContent = view.map.length + '/' + view.agents.length + ' agent trên bản đồ · Vệt sáng nền là hiệu ứng';
-  $('received').textContent = 'Cập nhật: ' + clock(current.generatedAt);
+  $('empty-title').textContent = missing ? tr('missingProject') :
+    !view.sessions.length && scope.value ? tr('missingSession') :
+    view.sessions.length ? tr('emptySession') : tr('emptyStudio');
+  $('empty-body').textContent = (projectKey || scope.value) ? tr('resetFilters') :
+    tr('connectHelp');
+  const overflow = view.runningOutside ? ' · ' + format(view.runningOutside) + ' ' + tr('overflow') : '';
+  $('meter').textContent = format(view.map.length) + '/' + count('onMap',view.agents.length) + overflow + ' · ' + tr('visuals');
+  $('received').textContent = tr('updated') + ': ' + clock(current.generatedAt);
   connection();
-  if (animate() && previous) changedSignals(previous);
+  if (!relabel && animate() && previous) changedSignals(previous);
 }
 
 function align() {
@@ -589,20 +764,20 @@ function connection() {
   const source = $('source');
   const offline = failure || current?.source.connected === false;
   source.dataset.kind = offline ? 'error' : sample || !current || view?.stale ? 'note' : 'live';
-  source.textContent = offline ? 'Mất kết nối' : sample ? 'Dữ liệu mẫu' : !current ? 'Đang kết nối' :
-    paused ? 'Đang dừng' : view.stale ? 'Dữ liệu cũ' : 'Trực tiếp';
+  source.textContent = offline ? tr('offline') : sample ? tr('sample') : !current ? tr('connecting') :
+    paused ? tr('paused') : view.stale ? tr('stale') : tr('live');
   $('dashboard').href = sample ? '/?demo=1' : '/';
   $('office').href = sample ? '/office?demo=1' : '/office';
   $('mode').href = sample ? '/studio' : '/studio?demo=1';
-  $('mode').textContent = sample ? 'Về trực tiếp' : 'Xem dữ liệu mẫu';
-  const sampleNotice = 'Dữ liệu minh họa, không phải phiên Claude Code thật.';
+  $('mode').textContent = sample ? tr('goLive') : tr('seeDemo');
+  const sampleNotice = tr('sampleInfo');
   const notes = [
     sample && sampleNotice,
-    sample && !demo && 'Server đang chạy --demo. Để xem trực tiếp, dừng demo và chạy npm start.',
-    paused && 'Đang giữ màn hình. Agent vẫn tiếp tục làm việc.',
-    offline && (failure || 'Collector đã ngắt kết nối.'),
-    !paused && view?.stale && 'Chưa có sự kiện mới. Đang hiển thị dữ liệu cuối cùng.',
-    ...(!sample && current ? current.source.warnings : []),
+    sample && !demo && tr('demoInfo'),
+    paused && tr('hold'),
+    offline && (failure ? [tr(failure),current && tr('retaining'),tr('retrying')].filter(Boolean).join(' ') : tr('disconnected')),
+    !paused && view?.stale && tr('staleInfo'),
+    ...(!sample && current ? current.source.warnings.map(warning) : []),
   ].filter(Boolean).join(' ');
   if ($('notice').textContent !== notes) $('notice').textContent = notes;
   $('notice').hidden = !notes;
@@ -643,7 +818,7 @@ function flush() {
     const value = typeof pending === 'string' ? JSON.parse(pending) : pending;
     current = assertSnapshot(value, demo);
   } catch {
-    fail('Không đọc được snapshot.');
+    fail('badSnapshot');
     return;
   }
   pending = null;
@@ -667,7 +842,7 @@ function fail(message) {
   // Do not clear an error from an older queued snapshot after a disconnect.
   pending = null;
   baselineNeeded = true;
-  failure = message + (current ? ' Giữ lại ảnh chụp cuối.' : '') + ' Đang thử lại.';
+  failure = message;
   connection();
   stopAnimation();
 }
@@ -688,7 +863,7 @@ async function poll() {
     const data = await response.json();
     if (request === controller) accept(data);
   } catch {
-    if (request === controller) fail('Không đọc được snapshot.');
+    if (request === controller) fail('badSnapshot');
   } finally {
     clearTimeout(timeout);
     if (request === controller) pollTimer = setTimeout(poll, 2000);
@@ -706,8 +881,8 @@ function connect() {
     if (stream === s) accept(e.data);
   });
   s.addEventListener('heartbeat', () => { if (stream === s) receivedAt = Date.now(); });
-  s.addEventListener('source-error', () => { if (stream === s) fail('Collector chưa đọc được dữ liệu.'); });
-  s.onerror = () => { if (stream === s) fail('Mất kết nối với collector.'); };
+  s.addEventListener('source-error', () => { if (stream === s) fail('collectorRead'); });
+  s.onerror = () => { if (stream === s) fail('collectorLost'); };
   receivedAt = Date.now();
 }
 updateClock();
@@ -716,22 +891,22 @@ setInterval(() => {
   // The model's time window keeps aging even with no data changes.
   if (!paused && current?.source.mode === 'live' && Date.now() >= nextAgeCheck) render();
   updateClock();
-  if (stream && Date.now()-receivedAt > 12000) { fail('Chưa nhận được snapshot mới.'); connect(); }
+  if (stream && Date.now()-receivedAt > 12000) { fail('timeout'); connect(); }
 },1000);
 $('pause').onclick = () => {
   paused = !paused;
   if (paused && pending) baselineNeeded = true;
-  $('pause').textContent = paused ? 'Tiếp tục' : 'Tạm dừng';
+  $('pause').textContent = paused ? tr('resume') : tr('pause');
   $('pause').setAttribute('aria-pressed',String(paused));
   frozenAt = paused ? view?.now ?? Date.now() : null;
   connection();
   resume();
 };
-$('source').onclick = () => show('Nguồn Claude Code',el('p',$('source').textContent),
-  el('p',$('notice').textContent || 'Dữ liệu lấy từ plugin trên cùng máy. Không cần nhập JSON.'),
-  el('small', 'Collector → nhật ký cục bộ → ' + (stream ? 'SSE ' + streamPath : 'GET /api/state') + (stream && !demo ? ' · Theo thay đổi nhật ký.' : ' · Mỗi 2 giây.')));
+$('source').onclick = () => show(tr('source'),el('p',$('source').textContent),
+  el('p',$('notice').textContent || tr('localInfo')),
+  el('small', tr('collector') + ' ' + (stream ? 'SSE ' + streamPath : 'GET /api/state') + (stream && !demo ? ' · ' + tr('onChange') : ' · ' + tr('everyTwo'))));
 $('refresh').onclick = connect;
-$('scope').onchange = () => { pinned = null; $('search').value = ''; render(); };
+$('scope').onchange = () => { stopEffects(); pinned = null; $('search').value = ''; render(); };
 $('project').onchange = () => {
   projectKey = projectOptions[Number($('project').value)-1] ?? '';
   $('scope').value = '';
@@ -748,23 +923,28 @@ $('follow').onclick = () => { pinned = pinned ? null : view?.selected?.key; rend
 $('density').onchange = animate;
 $('close').onclick = () => modal.close();
 modal.onclose = animate;
-$('help').onclick = () => show('Cách đọc Studio',
-  el('p','Mỗi nhãn quỹ đạo là một agent trong phiên. Chọn tên để ghim, nhấn tên dưới bản đồ để xem chi tiết. “Tự theo” bám theo sự kiện agent mới nhất.'),
-  el('p','Số liệu trên đầu trang, công cụ và biểu đồ theo bộ lọc dự án và phiên; các bảng còn lại theo agent đã chọn hoặc phiên của agent đó. Ô tìm kiếm chỉ thu gọn danh sách.'),
-  el('p','▶ đang chạy · Ⅱ chờ bạn · ! lỗi · ◷ dữ liệu cũ · ○ nghỉ · □ kết thúc · ? chưa rõ. Màu vàng đánh dấu agent đang chọn.'),
-  el('p','Một chấm sáng chạy từ cha sang con khi mở agent, ngược lại khi agent kết thúc. Kết thúc không đồng nghĩa thành công. Các vòng lóe theo sự kiện mới; vệt sáng nền chỉ là hiệu ứng. Chọn Tĩnh để dừng chuyển động.'),
-  el('p','Biểu đồ đếm sự kiện còn trong snapshot, không phải số đo mỗi giây. “—” là chưa có thông tin. Chi phí do Claude ước tính, không cộng token của phiên và agent.'),
-  el('p','Đường sáng nối tới biểu đồ có tín hiệu gần nhất của agent đang chọn trong 5 phút. Cột ở Model đếm lượt gọi model của agent; ở Sự kiện đếm các sự kiện bắt đầu, thành công, lỗi và từ chối công cụ của bộ lọc. Mỗi cột là 10 giây, không phải âm thanh.'),
-  el('small','/ tìm kiếm · Esc thoát bản đồ. Hộp chi tiết giữ số liệu tại thời điểm mở. Dữ liệu mẫu là các phiên minh họa riêng, không dùng nhật ký thật.'));
+$('help').onclick = () => show(tr('guide'),
+  el('p',tr('intro')),
+  el('p',tr('filters')),
+  el('p',tr('legend')),
+  el('p',tr('motion')),
+  el('p',tr('callGuide')),
+  el('p',tr('chartGuide')),
+  el('p',tr('gridGuide')),
+  el('p',tr('signalGuide')),
+  el('small',tr('shortcuts')));
 function expand() {
+  stopOutcomeEffect();
   const on = document.body.classList.toggle('full');
   for (const node of document.querySelectorAll('main > :not(.mission)')) node.inert = on;
-  $('expand').title = on ? 'Thu nhỏ bản đồ' : 'Mở rộng bản đồ';
+  $('expand').title = on ? tr('collapse') : tr('expand');
   $('expand').setAttribute('aria-label',$('expand').title);
   $('expand').focus();
   orbit.resize();
 }
 $('expand').onclick = expand;
+window.addEventListener('resize', stopOutcomeEffect,{passive:true});
+window.addEventListener('scroll', stopOutcomeEffect,{capture:true,passive:true});
 document.addEventListener('keydown', e => {
   if (modal.open || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Escape' && document.body.classList.contains('full')) expand();
@@ -782,5 +962,17 @@ if ('IntersectionObserver' in window) {
 document.addEventListener('visibilitychange', resume);
 window.addEventListener('pagehide', () => { disconnect(); stopAnimation(); });
 window.addEventListener('pageshow', e => { if (e.persisted) { connect(); animate(); } });
+bind(document, () => {
+  // Repaint presentation only. Keep the same analytic frame, map slots,
+  // selected tile, search, pending SSE buffer and motion timeline.
+  localClock = createStudioClock(locale());
+  updateClock();
+  $('pause').textContent = paused ? tr('resume') : tr('pause');
+  for (const {key,name} of kpis) name.textContent = tr(key);
+  for (const chart of charts) chart.relabel();
+  sessionList = projectList = rosterKey = '';
+  if (current) render(false,true);
+  else connection();
+});
 connection();
 connect();

@@ -1,28 +1,34 @@
-# Browser dashboard
+# Web dashboard
 
-The frontend is dependency-free HTML, CSS and JavaScript in `plugin/web/`. It makes read-only requests to `/api/state` and `/api/events` (SSE event `snapshot`). `?demo=1` is passed to both requests; no sample data is substituted for a failed live connection.
+Open `/agents-web` in Claude Code to get the [local dashboard URL](http://127.0.0.1:47831/). The dashboard is useful when you need to compare agents on the same time scale. For the orbit and tool grid, open [Roy Agent Studio](studio.md).
 
-## Decisions
+## Trace an event to an agent
 
-- The primary work surface is a parent/child agent list; the default selected agent is one waiting for the user, then an active child. A right-hand inspector provides tool calls, file paths, recent events, tokens and reported costs.
-- Project, session, status and text filters affect agent counts, tool-call totals, timeline rows and the activity stream together. Session count means sessions represented by the matching agents.
-- The timeline maps actual timestamps to one common scale. Thin lines indicate agent lifetimes; segments indicate observed tools. Missing times are omitted. A minimum visible width marks very short tool calls.
-- Agent completion is explicitly described as lifecycle completion, not evidence that tests passed. Missing token/cost/context fields remain unavailable. Estimated or incomplete costs are labelled.
-- The inspector separates the containing session's reported context, estimated cost and rate-limit windows from the selected agent's token/cost metrics. Session totals are never attributed to a child agent; unknown session costs remain unavailable.
-- Pausing updates affects this screen only. Incoming snapshots are buffered and the newest snapshot appears on resume; agents continue working. The header and notice explicitly say this.
-- Grayscale status text and shapes, not color alone. Light/dark themes, visible focus, labelled controls, `/` to search, arrow-key inspector tabs, reduced-motion handling. Under 890 px, the inspector stacks below the work surface.
+1. Choose a **project**, **session**, or **status**. Press `/` to search by agent name, type, ID, task, model, or project. Press **Esc** in the search field to clear the query.
+2. Check **Cần chú ý** (needs attention). The count combines agents waiting for input and agents reporting errors. If the current selection no longer matches the filters, the dashboard prefers a waiting agent, then a running subagent, then the first matching row.
+3. Select an agent from the hierarchy, timeline, or activity stream. The inspector shows the agent's reported work, tool calls, files, and usage. Use the left and right arrow keys or **Home** and **End** to move between inspector tabs.
+4. Compare the agent's tool calls with the session's context occupancy, cost estimate, and rate-limit windows. The session total does not belong to the selected child. A dash (`—`) means the metric was not available.
 
-## Standalone preview
+Unlike Studio's roster search, dashboard filters apply to the counts, hierarchy, timeline, and activity stream together. The session count includes only sessions with at least one matching agent. The recent activity list shows up to 80 events, newest first.
 
-An exporter may inline the stylesheet and JavaScript and assign `window.__AGENT_OBSERVATORY_SNAPSHOT__` before the script. This suppresses network access and forces the visible sample-data banner. The embedded snapshot should come from `createDemoSnapshot()`.
+## Read the timeline
 
-`window.AgentObservatory.setSnapshot(snapshot)` and `.getState()` support deterministic browser tests. They do not mutate persisted data or agent execution.
+All rows share a time axis. A thin line marks an agent's observed lifetime. Segments show tool calls. Very short calls have a minimum visible width; use the inspector for duration. A gap means the dashboard has no recorded tool for that interval. It does not prove the agent was idle. **Đã kết thúc** (ended) describes a lifecycle, not a passing test result.
 
-## Verification by UI implementation agent
+Pause the display to inspect a snapshot. Claude Code keeps running, and the dashboard applies the newest buffered snapshot when you resume. If the connection fails, the display keeps the last available snapshot and marks the interruption. It never substitutes demo data.
 
-- Passed `node --check plugin/web/app.js`.
-- Passed static HTML checks for duplicate IDs, label targets and names for all search/filter inputs.
-- Inspected: no dynamic `innerHTML`, `outerHTML`, `insertAdjacentHTML` or eval; source values are inserted using textContent and DOM attributes.
-- Visual browser verification was not completed. Local Chromium could not launch because the execution sandbox denied its Unix socket creation (`process_singleton_posix.cc`, EPERM). The fallback cloud browser could not reach the local server at `127.0.0.1` (`ERR_CONNECTION_REFUSED`); the subsequent error page was blocked by URL policy. No rendered UI, responsive-layout, screenshot or browser-interaction success is claimed.
+Status symbols accompany the text in both themes. The inspector moves below the main panels at viewport widths of 890 CSS pixels or less. Use the keyboard focus indicator to track selection; reduced-motion preferences apply to the interface.
 
-The intended browser check sequence is: load labelled demo; select a waiting agent; filter one project; search a task; inspect tools/files; clear filters; switch timeline/activity views; pause and feed a new snapshot; resume; switch theme; check keyboard focus; inspect 1440, 1024 and 390 px widths; then repeat the empty/disconnected states against the real server.
+## Data and preview behavior
+
+The [dashboard client](../plugin/web/app.js) reads `/api/state` and subscribes to `snapshot` events on `/api/events`. The [demo URL](http://127.0.0.1:47831/?demo=1) requests synthetic data on both endpoints. See the [snapshot contract](data-contract.md).
+
+The [preview builder](../scripts/build-preview.mjs) embeds the stylesheet, script, and a sample from `createDemoSnapshot()`. It sets `window.__AGENT_OBSERVATORY_SNAPSHOT__` before loading the client, which skips the live connection and labels the preview as sample data. Open the [standalone HTML](../previews/agent-observatory-preview.html) locally after downloading the checkout.
+
+For deterministic browser tests, `window.AgentObservatory.setSnapshot(snapshot)` updates the display, and `window.AgentObservatory.getState()` returns filters, selection, pause state, and view. These methods do not modify the journal or agent execution.
+
+## Manual checks
+
+In the demo, select a waiting agent, narrow the project, search a task, inspect tools and files, then clear all filters. Switch between timeline and activity views. Pause, provide another snapshot, and resume. Check theme changes and keyboard focus at 1440, 1024, and 390 CSS pixels. Repeat the empty and disconnected cases with an isolated server.
+
+These steps are a test plan, not a claim of browser coverage. The [verification record](verification.md) distinguishes dashboard checks from the separate Studio and office reviews.

@@ -1,21 +1,25 @@
-# Mission Control Office
+# Mission Control: follow a session hierarchy
 
-This presentation refactor was based on a nine-second user-provided video of a dark agent-organization dashboard. The visual reference used hierarchical agent nodes, luminous relation lines, status counters, portraits, a dark navy canvas and a recent-event rail. The implementation is original UI code; it includes no video frames, copied portraits, external artwork, external fonts, or reference-specific personal metrics.
+**Mission** groups agents by session and shows reported parent–child relationships. It is the default [office](virtual-office.md) view when no preference is saved. Choose it when you need to trace a delegation or find an agent waiting for input.
 
-## What changed
+## Inspect a delegation
 
-- **Mission** is the default Office view. **Pixel** retains the existing illustrated room layout and movements. View choice is local to the browser. The same selected agent, filters, demo timeline and underlying snapshot are shared across both views. `?view=mission` or `?view=pixel` can choose the initial view.
-- Agent nodes are grouped by actual session and organized by observed `parentKey`. Edges are not inferred from job titles, proximity, timestamps or tool calls. A missing/filtered parent is labeled rather than replaced by a fabricated parent. Cyclic metadata is isolated. The existing maximum of 12 visible agents remains; overflow agents remain available in the existing roster.
-- Activity pulses visualize the observed child activity only, not a message stream, hidden reasoning, or a guarantee that a task has succeeded. Pulses stop for paused, disconnected, stale and inactive data; reduced-motion mode uses static accents. Color is paired with explicit status text and symbols. The Technical Lead label represents the local operator, not a new runtime agent.
-- The attention shortcut uses existing waiting/error phases, including overflow actors. It opens the existing inspector. Counts use the current filtered population; represented sessions count distinct session IDs. Unknown usage remains unknown.
-- The dark canvas, stable node/edge identity, responsive layout, visible connection status, sticky/scrollable inspector and small-screen detail navigation are presentation changes. No new permissions, agent commands, API routes, external network requests or persistence of work data were introduced. The shared light/dark control remains available; new users without a theme preference start in dark mode.
+1. Open [Mission with sample data](http://127.0.0.1:47831/office?demo=1&view=mission) on a running server. For live activity, enter `/agents-office` in Claude Code and choose **Mission**.
+2. Select a project and session. The header counts all matching agents and distinct sessions, including agents outside the diagram.
+3. Select a child node. Use the inspector to compare its activity, tool history, and usage with its parent's. The **Technical Lead** label represents the local operator, not an extra agent.
+4. Open **Cần chú ý** (needs attention) by selecting a listed agent. The strip shows up to three shortcuts for waiting or error states. Use the roster for additional agents, including those beyond the 12-node limit.
+5. Switch to **Pixel** to see the same selection on the [office floor plan](office-pixel-studio.md). The view changes without resetting the filter or replay position.
 
-## Verification scope
+The browser remembers the view. To choose an initial layout explicitly, use `/office?view=mission` or `/office?view=pixel`. With no saved theme, the office starts in dark mode. The light and dark theme setting is shared with the dashboard.
 
-- All 68 Node tests (63 existing + 5 new presentation/contract tests), source consistency check, preview generation and privacy scan were exercised locally.
-- Chromium standalone HTML loaded directly via Playwright; 34 assertions covered all 14 replay frames, exact frame-10 graph counts, attention/inspector, view switching with selection, filters, keyboard, pause, theme, responsive overflow/connection at 1024/390/320 CSS px and a simulated disconnected source. Screenshots were visually inspected. This is sample-data UI validation, not validation on a live Claude Code installation or a formal accessibility conformance audit.
-- The original collector, event normalization, reducer, transcript reader, storage, server, native pane, main dashboard, and the preexisting `deriveOffice` function remain unchanged. `buildMissionGroups` is an additional presentation-only function. No actual company names, contact details or uploaded reference clip are distributed.
+## What the lines mean
 
-## Try it
+The [graph builder](../plugin/web/office-model.mjs) uses recorded parent keys within each visible session. It never infers a relationship from a title, location, timestamp, or tool call. A parent that is filtered out, unavailable, or off the map gets a distinct label. Cyclic links are isolated instead of drawing a misleading hierarchy.
 
-Run `npm run demo` with Node.js 22+ and open `http://127.0.0.1:47831/office?demo=1`. Or open `previews/agent-observatory-office-preview.html` in a local browser. Select Mission or Pixel; the existing demo controls can pause or seek. Live use is unchanged: load the plugin and open `/agents-office`.
+A pulse indicates activity on a child, not a message, an internal thought, or a successful result. Pulses stop when paused, disconnected, stale, or inactive. Static accents, text, and symbols preserve status when motion is reduced. The inspector scrolls independently on wide screens; smaller screens provide links between the graph and inspector.
+
+## Design and verification
+
+A short visual reference informed the hierarchy, highlighted connections, and recent-event rail. The implementation uses original interface code and artwork, without distributing the reference footage, portraits, or personal metrics. The graph is a presentation of existing data and adds no permissions or agent commands.
+
+The original Mission review exercised 68 Node tests and 34 Chromium assertions against the standalone synthetic replay. It covered the 14 frames, graph counts at frame 10, selection, attention shortcuts, filters, keyboard input, pause, theme, simulated disconnection, and layouts at 1024, 390, and 320 CSS pixels. This was neither a signed-in Claude Code test nor a formal accessibility audit. See the [verification record](verification.md) for other views.

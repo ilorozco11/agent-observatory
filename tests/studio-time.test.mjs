@@ -60,6 +60,6 @@ test('Replay wall time is local without converting duration counters into dates'
   const js = await readFile('plugin/web/studio/replay.js','utf8');
   assert.match(html,/id="local-clock".*Giờ địa phương/);
   assert.doesNotMatch(html,/UTC \/ SYSTEM|id="utc"/);
-  assert.match(js,/toLocaleTimeString\('vi-VN'/);
+  assert.match(js,/toLocaleTimeString\(locale\(\)/);
   assert.match(js,/\$\('elapsed'\)\.textContent=time\(ms\)/);
 });

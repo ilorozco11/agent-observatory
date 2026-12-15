@@ -1,12 +1,12 @@
 // Projection only. Live mode does not load the Replay Lab engine, infer
 // parentage, estimate missing tokens, or join two sessions by agent ID.
 export const series = [
-  ['Gọi tool', '#ffcd77', e => e.type === 'tool.start'],
-  ['Thành công', '#6fd7b4', e => e.type === 'tool.end' && e.status === 'success'],
-  ['Gọi model', '#b4a1ff', e => e.type === 'model.start'],
-  ['Mở agent', '#87befb', e => e.type === 'agent.start'],
-  ['Chờ bạn', '#ffa477', e => e.type === 'waiting'],
-  ['Lỗi / từ chối', '#ff8498', e => e.type.startsWith('tool.') && ['error','denied'].includes(e.status)],
+  ['toolStarts', '#ffcd77', e => e.type === 'tool.start'],
+  ['success', '#6fd7b4', e => e.type === 'tool.end' && e.status === 'success'],
+  ['modelStarts', '#b4a1ff', e => e.type === 'model.start'],
+  ['agentStarts', '#87befb', e => e.type === 'agent.start'],
+  ['waiting', '#ffa477', e => e.type === 'waiting'],
+  ['toolFailures', '#ff8498', e => e.type.startsWith('tool.') && ['error','denied'].includes(e.status)],
 ];
 export const BIN_COUNT = 30;
 export const BIN_MS = 10000;
@@ -16,10 +16,10 @@ export const age = (v, now) => v ? Math.max(0, now - Date.parse(v)) : Infinity;
 // Presentation only. The default time zone belongs to the viewing browser,
 // not the collector, the locale or a hard-coded offset. The formatter applies
 // the offset for each event's own date, including DST transitions.
-export function createStudioClock() {
+export function createStudioClock(locale = 'vi-VN') {
   const options = {hourCycle:'h23', hour:'2-digit', minute:'2-digit', second:'2-digit'};
-  const time = new Intl.DateTimeFormat('vi-VN',options);
-  const detail = new Intl.DateTimeFormat('vi-VN',{...options,day:'2-digit',month:'2-digit',year:'numeric'});
+  const time = new Intl.DateTimeFormat(locale,options);
+  const detail = new Intl.DateTimeFormat(locale,{...options,day:'2-digit',month:'2-digit',year:'numeric'});
   function display(formatter, value) {
     if (typeof value !== 'string' && typeof value !== 'number' && !(value instanceof Date)) return '—';
     const date = new Date(value);
@@ -137,15 +137,26 @@ export function liveView(snapshot, sessionId = '', pinned = null, now = Date.par
     || a.key.localeCompare(b.key));
   const events = recent(snapshot,sessions);
   const selected = agents.find(a => a.key === pinned) ?? agents[0] ?? null;
-  const visible = agents.slice(0, MAP_LIMIT);
+  // Keep roster order and stable slots. On crowded maps, a burst of completed
+  // children should not evict their still-running parent or active siblings.
+  const running = a => !a.stale && !a.agent.endedAt && a.agent.status === 'running';
+  const active = agents.filter(running);
+  const visible = agents.length <= MAP_LIMIT ? agents.slice() : active.slice(0,MAP_LIMIT);
+  if (agents.length > MAP_LIMIT) {
+    for (const item of agents) {
+      if (visible.length === MAP_LIMIT) break;
+      if (!running(item)) visible.push(item);
+    }
+  }
   if (selected && !visible.includes(selected)) visible[MAP_LIMIT - 1] = selected;
+  const runningOutside = active.length - visible.filter(running).length;
   const map = stableSlots(visible, previousMap);
   const count = status => agents.filter(a => !a.agent.endedAt && a.agent.status === status).length;
   const totals = [sessions.length, agents.length, count('running'), count('waiting'),
     agents.reduce((sum, a) => sum + a.agent.toolCalls, 0)];
   const newest = sessions.reduce((max, s) => Math.max(max, Date.parse(s.lastEventAt)), 0);
   return {
-    now, sessions, agents, selected, map, totals, events, bins: eventSeries(events, now),
+    now, sessions, agents, selected, map, runningOutside, totals, events, bins: eventSeries(events, now),
     signal:activeSignal(events, selected, now),
     stale: snapshot.source.mode === 'live' && sessions.length > 0 &&
       now - newest > (snapshot.source.staleAfterMs ?? 90_000),
@@ -193,6 +204,52 @@ export function constellationSignals(events, map) {
   return bursts;
 }
 
+// The two call charts still count starts only. End records are evidence for
+// inbound motion, not extra samples or an inference that the call succeeded.
+export function callChart(type) {
+  if (type === 'tool.start' || type === 'tool.end' || type === 'tool.error') return 0;
+  if (type === 'model.start' || type === 'model.end') return 2;
+  return -1;
+}
+
+// One short-lived lane per sender and target. A matching start and end in a
+// single collector frame can show a round trip; never pair by name or timing.
+export function callLinks(fresh, map, previous = []) {
+  const visible = new Set(map.filter(a => !a.stale && !a.agent.endedAt).map(a => a.key));
+  const calls = new Map();
+  function observe(e, prior) {
+    const chart = callChart(e.type);
+    if (chart < 0 || !e.agentId || !e.sessionId) return;
+    const key = JSON.stringify([e.sessionId,e.agentId]);
+    if (!visible.has(key)) return;
+    const id = chart === 0 ? e.toolId : e.requestId;
+    if (typeof id !== 'string' || !id || id.includes('[redacted]')) return;
+    const identity = JSON.stringify([key,chart,id]);
+    let call = calls.get(identity);
+    if (!call) {
+      if (prior) return;
+      call = {key,chart};
+      calls.set(identity,call);
+    }
+    if (series[chart][2](e)) {
+      if (prior) call.seenStart = true;
+      else call.started = true;
+    } else if (prior) call.seenEnd = true;
+    else call.ended = true;
+  }
+  for (const event of fresh) observe(event,false);
+  if (calls.size) for (const event of previous) observe(event,true);
+  const lanes = new Map();
+  for (const {key,chart,started,ended,seenStart,seenEnd} of calls.values()) {
+    // A late start must not send an already ended call back out.
+    if (seenEnd || (!ended && seenStart)) continue;
+    const lane = JSON.stringify([key,chart]);
+    if (!lanes.has(lane)) lanes.set(lane, {key,chart,color:series[chart][1],
+      returning:!!ended, roundTrip:!!(started && ended && !seenStart)});
+  }
+  return lanes;
+}
+
 export function motionState({ density, reduced, hidden, paused, disconnected, selected, now }) {
   const rich = density === 'dense';
   const moving = Boolean(selected && density !== 'off' && !reduced && !hidden && !paused && !disconnected);
@@ -222,4 +279,64 @@ export function freshEvents(before, after) {
     fresh.push(e);
   }
   return fresh;
+}
+
+export const OUTCOME_COLS = 6;
+export const OUTCOME_LIMIT = 4 * OUTCOME_COLS;
+export const ISSUE_LIMIT = 100;
+
+const outcomeKey = (sessionId, agentId, toolId) => JSON.stringify([sessionId,agentId,toolId]);
+
+export function toolOutcomes(selected) {
+  const {session,agent} = selected ?? {};
+  return (agent?.tools ?? []).slice(0, OUTCOME_LIMIT).map(tool => ({
+    key: outcomeKey(session.id,agent.id,tool.id), session, agent, tool,
+  }));
+}
+
+export function outcomeSignal(fresh, outcomes) {
+  const keys = new Set(outcomes.map(item => item.key));
+  // Caller only supplies new, unplayed hooks. No timestamps or tool names are
+  // used to infer matching identities (two concurrent Read calls can overlap).
+  for (const e of fresh) {
+    if (!e.type.startsWith('tool.') || !e.agentId || !e.toolId) continue;
+    const key = outcomeKey(e.sessionId,e.agentId,e.toolId);
+    if (keys.has(key)) return key;
+  }
+  return null;
+}
+
+export function toolEvidence({agent,tool}) {
+  return agent.events.filter(e => e.agentId === agent.id && e.toolId === tool.id);
+}
+
+const issueEvent = e =>
+  (e.type.startsWith('tool.') && ['error','denied','cancelled'].includes(e.status)) ||
+  (['turn.end','agent.end','session.end'].includes(e.type) && e.status === 'error');
+
+export function observedIssues(sessions) {
+  const found = [];
+  for (const session of sessions) {
+    const seen = new Set();
+    const agents = new Map(session.agents.map(agent => [agent.id,agent]));
+    // The separate per-agent rings can retain failures that a busy sibling
+    // has displaced from the session ring. Count overlap only once.
+    for (const events of [session.events,...session.agents.map(agent => agent.events)]) {
+      for (const e of events) {
+        if (!issueEvent(e)) continue;
+        const key = JSON.stringify([e.agentId,e.id]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        found.push({event:e, session, agent:agents.get(e.agentId)});
+      }
+    }
+  }
+  found.sort((a,b) => Date.parse(b.event.timestamp) - Date.parse(a.event.timestamp));
+  return {total:found.length, items:found.slice(0,ISSUE_LIMIT)};
+}
+
+export function issueContext({event,agent,session}, radius = 3) {
+  const stream = agent?.events ?? session.events;
+  const index = stream.findIndex(e => e.id === event.id && e.agentId === event.agentId);
+  return index < 0 ? [] : stream.slice(Math.max(0,index-radius),index+radius+1).reverse();
 }

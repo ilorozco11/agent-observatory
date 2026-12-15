@@ -12,7 +12,52 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
   ].map(([deg,b,a],i)=>({a,b,theta:deg*Math.PI/180,seed:i*3.3+.075,flip:i%2===0?1:-1}));
   let paths=[],nodes=[],labels=[],dense=false,afterglow=0;
   let feeds=[],signals=[];
-  const bursts = new Map();
+  const bursts = new Map(), lanes = new Map();
+  const LINK_MS = 950;
+  // Never queue excess activity. Prefer the newest lanes and let the existing
+  // per-agent rings cover heavier bursts. No event IDs or payloads reach DOM.
+  function link(changes) {
+    const now=performance.now(), targets=new Set(), limit=dense?6:4;
+    if(!live||still||!changes.size)return targets;
+    const next=new Map();
+    for(const [lane,change] of changes){
+      if(!signals[change.chart])continue;
+      next.set(lane,{...change,launch:now});
+      targets.add(change.chart);
+      if(next.size===limit)break;
+    }
+    for(const [lane,beam] of lanes){
+      if(next.size===limit)break;
+      if(!next.has(lane)&&now-beam.launch<LINK_MS)next.set(lane,beam);
+    }
+    lanes.clear();
+    for(const [lane,beam] of next)lanes.set(lane,beam);
+    return targets;
+  }
+  function callTrails(c,spots) {
+    if(!lanes.size||still)return;
+    const now=performance.now();
+    for(const [lane,beam] of lanes){
+      const {key,chart,color,returning,roundTrip,launch}=beam;
+      const i=labels.findIndex(label=>label.key===key);
+      const target=signals[chart],t=(now-launch)/LINK_MS;
+      if(!target||i<0||labels[i].ended||labels[i].state==='stale'||t>=1){
+        lanes.delete(lane); continue;
+      }
+      // Follow the actual animated marker even if its label is hidden for
+      // collision avoidance. Anchor positions are cached outside draw().
+      const [x,y]=spots[i],u=W-2,v=target.y;
+      const a=x+(u-x)*.53,b=y+(v-y)*.14;
+      const f=roundTrip?1-Math.abs(2*t-1):returning?1-t:t, h=1-f;
+      const px=x*h*h+2*a*h*f+u*f*f,py=y*h*h+2*b*h*f+v*f*f;
+      const fade=Math.min(1,(1-t)*4);
+      c.beginPath(); c.moveTo(x,y); c.quadraticCurveTo(a,b,u,v);
+      c.strokeStyle=color;c.lineWidth=1.5;c.globalAlpha=fade*.75;c.stroke();c.globalAlpha=1;
+      dot(c,u,v,2.6,color,fade);
+      if(dense)glow(c,px,py,14,color,fade*.9);
+      dot(c,px,py,3.4,color,fade);dot(c,px,py,1.7,'#fff',fade);
+    }
+  }
   const glyphs = {running:'▶', waiting:'Ⅱ', error:'!', stale:'◷', idle:'○', completed:'□'};
   const inks = {running:'#6fd7b4', waiting:'#ffa477', error:'#ff8498', completed:'#87befb'};
   const ink = state => inks[state] || '#aaaab5';
@@ -35,7 +80,7 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
       const age=now-burst.pulse;
       if(age>6000){bursts.delete(key);return}
       if(state==='stale')return;
-      if(i!==hot&&age<1250){
+      if(i!==hot&&trackMode(labels[i])!=='ended'&&age<1250){
         const f=age/1250;
         c.beginPath();c.arc(...spots[i],6+22*f,0,TAU);
         c.globalAlpha=1-f;c.strokeStyle=ink(state);c.lineWidth=1.7;c.stroke();c.globalAlpha=1;
@@ -57,9 +102,9 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
   function anchors(){
     feeds=[];signals=[];
     const roster=document.getElementById(live?'roster':'repo-list');
-    if(!roster||!canvas.getBoundingClientRect||document.body.classList.contains('full'))return;
+    if(!roster||!canvas.getBoundingClientRect||document.body.classList.contains('full')){lanes.clear();return}
     const bounds=canvas.getBoundingClientRect(),rail=roster.getBoundingClientRect();
-    if(!bounds.width||rail.right>bounds.left+2)return;
+    if(!bounds.width||rail.right>bounds.left+2){lanes.clear();return}
     const center=rect=>rect.top+rect.height/2-bounds.top;
     for(const row of roster.children){
       const box=row.getBoundingClientRect();
@@ -68,8 +113,9 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
     }
     for(const chart of document.getElementById('graphs').children){
       const box=chart.getBoundingClientRect();
-      if(box.left+2>=bounds.right&&box.height)
-        signals.push({y:center(box),active:chart.classList.contains('active')});
+      // Keep indices stable if a chart is hidden or no longer beside the map.
+      signals.push(box.left+2>=bounds.right&&box.width&&box.height&&center(box)>=0&&center(box)<=H
+        ? {y:center(box),active:chart.classList.contains('active')} : null);
     }
   }
   function align(){anchors();draw(true)}
@@ -95,6 +141,7 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
   // Only observed agents get a marker, label and click target. The other
   // paths, stars and trails are a decorative backdrop, never telemetry.
   function entries(items) {
+    const previous=labels;
     labels=items.slice(0,tracks.length);
     paths=tracks.slice(0,labels.length);
     for(const key of bursts.keys())if(!labels.some(n=>n.key===key))bursts.delete(key);
@@ -110,13 +157,18 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
       if(live){
         n.dataset.key=r.key;
         n.dataset.state=r.state;
+        n.dataset.ended=String(trackMode(r)==='ended');
         n.dataset.glyph=glyphs[r.state] || '?';
       }
       n.textContent=r.label;
       n.title=r.id;
-      n.setAttribute('aria-label','Chọn '+r.id);
+      n.setAttribute('aria-label',r.ariaLabel ?? 'Chọn '+r.id);
     });
-    if(W&&H)draw(true);
+    // Status tracks live on the cached plate, never rebuilt by an animation tick.
+    if(W&&H){
+      if(live&&tracks.some((_,i)=>trackMode(previous[i])!==trackMode(labels[i])))background();
+      draw(true);
+    }
   }
   entries(repos);
   const colors=['#bec5d5','#f5f1f7','#9babbf','#757c97'];
@@ -139,6 +191,13 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
   function ellipse(c,p,color,width){
     c.save();c.translate(X,Y);c.scale(spread,projection);c.beginPath();c.ellipse(0,0,R*p.a,R*p.b,p.theta,0,TAU);
     c.strokeStyle=color;c.lineWidth=width;c.stroke();c.restore();
+  }
+  function trackMode(item){
+    if(!live)return 'neutral';
+    if(!item)return 'backdrop';
+    // Ending with an error must keep its error glyph, not imply success.
+    if(item.ended||item.state==='completed')return 'ended';
+    return item.state==='running'?'running':'neutral';
   }
   function background(){
     const c=plate.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);
@@ -164,9 +223,14 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
     }
     for(let i=0;i<tracks.length;i++){
       const p=tracks[i];
-      ellipse(c,p,'#b8bfd34a',.75);
+      const mode=trackMode(labels[i]);
+      if(mode==='running'){
+        ellipse(c,p,'#6fd7b41a',5);
+        ellipse(c,p,'#6fd7b4bb',1.35);
+      }else ellipse(c,p,mode==='ended'?'#8d9bb429':mode==='backdrop'?'#b8bfd31e':'#b8bfd34a',.75);
+      const intensity=mode==='ended'?.18:mode==='backdrop'?.33:.87;
       for(let a=0;a<TAU;a+=.006+rand()*.019){
-        const [x,y]=point(p,a);dot(c,x,y,.31+rand()*.71,colors[i%4],rand()*.87);
+        const [x,y]=point(p,a);dot(c,x,y,.31+rand()*.71,colors[i%4],rand()*intensity);
       }
     }
     for(let x of [18,W-18])for(let y of [63,H-66]){
@@ -188,6 +252,7 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
     // Deterministic on the animation clock; no writes to model or event counts.
     c.save();
     for(let i=0;i<tracks.length;i++){
+      if(trackMode(labels[i])==='ended')continue;
       const p=tracks[i], phase=p.seed+t*(.25+i*.019)*p.flip;
       for(let k=0;k<3;k++){
         const a=phase+TAU*k/3;
@@ -216,6 +281,7 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
         filament(c,[0,input.y],[X,Y],t,live?input.active:i===hot,'#97a6cc56');
       }
       for(const [index,output] of signals.entries()){
+        if(!output)continue;
         const ink=['#ffcc665f','#bec3d44f','#bab8f64a','#89c6fd48','#ffb0864f','#ff78944a'][index];
         const active=live?output.active:window.Studio?.metrics[index]?.repo===hot||
           (labels[hot]?.panel==='models'&&(index===2||index===3));
@@ -224,31 +290,42 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
     }
     c.globalCompositeOperation='lighter';
     if(dense&&paths.length)ambience(c,t);
-    if(p){ellipse(c,p,'#dda24922',8);ellipse(c,p,'#da9b4133',3);ellipse(c,p,'#ffcd77c0',1.35)}
+    // In live mode gold marks selection only, never an inferred running state.
+    if(p&&!live){ellipse(c,p,'#dda24922',8);ellipse(c,p,'#da9b4133',3);ellipse(c,p,'#ffcd77c0',1.35)}
     const spots=[];
     for(let i=0;i<paths.length;i++){
       const a=paths[i],selected=i===hot;
+      const mode=trackMode(labels[i]), running=mode==='running', done=mode==='ended';
+      const gold=selected&&!live;
       const phase=a.seed+t*(.18+i*.017)*a.flip, pos=point(a,phase);
       spots.push(pos);
-      for(let j=0;j<12;j++){
+      for(let j=0;!done&&j<12;j++){
         let q=phase+j*TAU/12;
         const [x,y]=point(a,q);
         if(j%3===0){
           c.beginPath();c.moveTo(x,y);
           for(let k=1;k<26;k++)c.lineTo(...point(a,q-k*.009*a.flip));
-          c.strokeStyle=selected?'#ffcb8588':'#bfc2d743';c.lineWidth=selected?1.45:.85;c.stroke();
+          c.strokeStyle=running?'#6fd7b4a0':gold?'#ffcb8588':'#bfc2d743';
+          c.lineWidth=running||gold?1.45:.85;c.stroke();
         }
-        dot(c,x,y,selected?1.55:.97,selected?'#ffdf88':'#d7def9',.52);
+        dot(c,x,y,running||gold?1.55:.97,running?'#9cffdf':gold?'#ffdf88':'#d7def9',.52);
       }
       const color=live?ink(labels[i].state):'#fff';
-      glow(c,...pos,selected?19:8,selected?'#ffb84c':color,selected?.77:.39);
-      dot(c,...pos,selected?3.4:live?3:2.2,selected?'#fff1bd':color);
-      if(selected&&live&&afterglow>0&&bursts.has(labels[i].key)){
+      if(running){
+        glow(c,...pos,19,color,.84);
+        dot(c,...pos,3.8,'#c5ffeb');
+      }else if(done){
+        dot(c,...pos,2.5,color,.5);
+      }else{
+        glow(c,...pos,gold?19:8,gold?'#ffb84c':color,gold?.77:.39);
+        dot(c,...pos,gold?3.4:live?3:2.2,gold?'#fff1bd':color);
+      }
+      if(selected&&live&&!done&&afterglow>0&&bursts.has(labels[i].key)){
         glow(c,...pos,37,'#ffcc79',.7*afterglow);
         c.beginPath();c.arc(...pos,9+(1-afterglow)*29,0,TAU);
         c.strokeStyle='rgba(255,210,138,'+afterglow+')';c.stroke();
       }
-      if(selected){c.beginPath();c.arc(...pos,7,0,TAU);c.strokeStyle='#ffe7ae';c.stroke()}
+      if(selected){c.beginPath();c.arc(...pos,7,0,TAU);c.lineWidth=1.25;c.strokeStyle='#ffe7ae';c.stroke()}
     }
     // Fine accretion ring, bright lens flare and central point.
     const rand=random(15);
@@ -263,7 +340,7 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
     glow(c,X,Y,R*.13,'#ffdda1',.84,.75);
     glow(c,X,Y,R*.088,'#fff7d9',.99,.66);
     c.globalCompositeOperation='source-over';
-    if(live)transitions(c,spots);
+    if(live){transitions(c,spots);callTrails(c,spots)}
     const visible=[];
     const order=paths.length?[hot,...paths.map((a,i)=>i).filter(i=>i!==hot)]:[];
     const max=W<330?3:W<440?5:7;
@@ -277,13 +354,19 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
       if(skip)continue;
       if(selected&&Math.abs(y-Y)<33&&Math.abs(x-X)<50)y=Y-42;
       visible.push({x,y,w});n.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-50%)';
-      line(c,px,py,x,y,selected?'#ffde83':'#9398af',.6);
+      const mode=trackMode(labels[i]);
+      line(c,px,py,x,y,selected?'#ffde83':mode==='running'?inks.running:mode==='ended'?'#626778':'#9398af',.6);
     }
   }
   new ResizeObserver(resize).observe(canvas);resize();
   if(live)document.getElementById('roster')?.addEventListener('scroll',align,{passive:true});
-  return {entries,align,signal,clearSignals(){bursts.clear()},update(index,ms,reduced,rich=false,flash=0){
+  return {entries,align,signal,link,clearSignals(){
+    const active=lanes.size||bursts.size;
+    lanes.clear();bursts.clear();
+    if(active)draw(true);
+  },update(index,ms,reduced,rich=false,flash=0){
     const changed=index!==hot||reduced!==still||rich!==dense;
+    if(reduced||rich!==dense)lanes.clear();
     dense=rich;afterglow=reduced?0:flash;
     hot=index;clock=ms;still=reduced;
     if(!still||changed)draw(changed);

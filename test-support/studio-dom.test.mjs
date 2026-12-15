@@ -56,6 +56,7 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
     cancelAnimationFrame(id){ frames.delete(id); },
     setInterval(){},ResizeObserver: class { observe() {} },Option:NodeStub,
     document:{
+      documentElement:{}, querySelectorAll:()=>[],
       getElementById:id=>nodes[id], createElement:()=>new NodeStub(),createElementNS:()=>new NodeStub(),
       querySelector:text=>panels[text.match(/"(.+)"/)[1]], body:new NodeStub(),hidden:false,
       addEventListener(name,cb){ actions[name]=cb; },
@@ -70,6 +71,8 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   await import('../plugin/web/studio/orbit.js');
   await import('../plugin/web/studio/live.mjs');
   assert.equal(endpoint,'/api/events?transport=shared');
+  assert.equal(document.documentElement.lang,'vi');
+  assert.equal(nodes.language.value,'vi');
   emit(reduceEvents([])); step();
   assert.equal(nodes.empty.hidden,false);
   assert.equal(nodes['node-layer'].children.length,0);
@@ -84,6 +87,65 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   emit(real); step();
   assert.equal(nodes.graphs.children[0].lastElementChild.firstElementChild,first);
   assert.equal(flashes,1);
+  const frameWithTools = reduceEvents([
+    {type:'session.start',sessionId:'s',project:'Example',timestamp:now,name:'<tag> test'},
+    {type:'tool.start',id:'first',toolId:'r1',toolName:'Read',agentId:'main',sessionId:'s',timestamp:now,summary:'first-file'},
+    {type:'tool.start',id:'second',toolId:'r2',toolName:'Read',agentId:'main',sessionId:'s',timestamp:now,summary:'second-file'},
+    {type:'tool.error',id:'denied',toolId:'r1',toolName:'Read',agentId:'main',sessionId:'s',timestamp:now,status:'denied'},
+  ]);
+  const original = JSON.stringify(frameWithTools);
+  messages.snapshot({data:frameWithTools}); step();
+  assert.equal(nodes['tool-grid'].children.length,2);
+  const denied = nodes['tool-grid'].children.find(button => button.dataset.state === 'denied');
+  assert.equal(denied.textContent,'×');
+  denied.onclick();
+  assert.equal(nodes['modal-title'].textContent,'Read · Từ chối');
+  const details = nodes.content.children[4].children.flatMap(row => row.children).map(item => item.textContent).join(' ');
+  assert.match(details,/first-file/);
+  assert.doesNotMatch(details,/second-file/);
+  nodes.close.onclick();
+  nodes.inspect.onclick();
+  nodes.content.children[1].onclick();
+  assert.equal(nodes['modal-title'].textContent,'Lỗi đã thấy');
+  nodes.close.onclick();
+  // Relabel while paused, retaining filter, keyboard position, data and effects.
+  const switchTo = code => { nodes.language.value = code; nodes.language.onchange(); };
+  nodes.pause.onclick();
+  denied.focus(); denied.onfocus();
+  nodes.search.value = '<tag>';
+  const counters = () => nodes.kpis.children.map(node => node.lastElementChild.textContent);
+  const before = counters();
+  switchTo('en');
+  assert.equal(document.documentElement.lang,'en');
+  assert.equal(nodes.pause.textContent,'Resume');
+  assert.equal(nodes.search.value,'<tag>');
+  assert.equal(nodes.current.firstElementChild.textContent,'<tag> test');
+  assert.equal(document.activeElement,denied);
+  assert.equal(denied.tabIndex,0);
+  assert.match(denied['aria-label'],/Denied/);
+  assert.equal(nodes.graphs.children[0].firstElementChild.firstElementChild.textContent,'Tool starts');
+  assert.equal(nodes['node-layer'].firstElementChild['aria-label'].startsWith('Select <tag> test'), true);
+  assert.deepEqual(counters(),before);
+  denied.onclick();
+  assert.equal(nodes['modal-title'].textContent,'Read · Denied');
+  nodes.close.onclick();
+  nodes.inspect.onclick();
+  nodes.content.children[1].onclick();
+  assert.equal(nodes['modal-title'].textContent,'Recorded issues');
+  nodes.close.onclick();
+  nodes.graphs.children[0].onclick();
+  assert.match(nodes.content.firstElementChild.textContent,/2 retained events/);
+  nodes.close.onclick();
+  switchTo('vi');
+  assert.equal(nodes.pause.textContent,'Tiếp tục');
+  assert.equal(nodes.graphs.children[0].firstElementChild.firstElementChild.textContent,'Gọi tool');
+  assert.match(denied['aria-label'],/Từ chối/);
+  assert.equal(flashes,2);
+  assert.equal(JSON.stringify(frameWithTools),original);
+  nodes.search.value = '';
+  nodes.pause.onclick();
+  emit(real); step();
+  assert.equal(flashes,2);
   const push = (id,type = 'waiting') => {
     emit(reduceEvents([{id,type,sessionId:'s',timestamp:now}]));
     step();
@@ -109,11 +171,19 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   push('reconnected');
   messages['source-error']({});
   push('recovered');
-  assert.equal(flashes,1,'no buffered or recovery effects');
+  assert.equal(flashes,2,'no buffered or recovery effects');
   push('new','turn.start');
-  assert.equal(flashes,2,'subsequent new event is live');
+  assert.equal(flashes,3,'subsequent new event is live');
   assert.equal(marker.dataset.state,'running');
+  assert.equal(marker.dataset.ended,'false');
+  emit(reduceEvents([{type:'agent.end',status:'error',sessionId:'s',agentId:'main',timestamp:now}]));
+  step();
+  assert.equal(marker.dataset.state,'error','ending with an error keeps the failure visible');
+  assert.equal(marker.dataset.glyph,'!');
+  assert.equal(marker.dataset.ended,'true','finished tracks dim even when the outcome was an error');
   nodes.pause.onclick();
+  assert.equal(document.documentElement.lang,'vi');
+  assert.equal(nodes.language.value,'vi');
   emit(reduceEvents([])); step();
   assert.equal(nodes['node-layer'].children.length,1);
   assert.equal(frames.size,0);
@@ -137,5 +207,55 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   messages['source-error']({});
   messages.heartbeat({});
   assert.equal(nodes.source.textContent,'Mất kết nối');
+  switchTo('en');
+  assert.equal(nodes.source.textContent,'Disconnected');
+  assert.match(nodes.notice.textContent,/collector could not read the data/);
+  assert.match(nodes.notice.textContent,/Retrying/);
+  assert.equal(nodes.scope.value,'demo-web-session');
+  assert.equal(nodes.density.value,'off');
   assert.equal(nodes['node-layer'].children.length,4);
+});
+
+test('Orbit lights all concurrent live tracks, caches them across selection and dims only ended agents', async () => {
+  const tracks = [], markers = [];
+  let curve = false;
+  const plate = Object.assign(Object.create(draw), {
+    beginPath() { curve=false; },
+    ellipse() { curve=true; },
+    stroke() { if (curve) tracks.push(this.strokeStyle); },
+  });
+  const scene = Object.assign(Object.create(draw), {
+    clearRect() { markers.length=0; },
+    fill() { if (this.fillStyle==='#c5ffeb') markers.push(this.fillStyle); },
+  });
+  Object.assign(globalThis,{
+    window:{}, devicePixelRatio:1, ResizeObserver:class { observe() {} },
+    document:{getElementById:()=>null,createElement:tag=>tag==='canvas'?{getContext:()=>plate}:new NodeStub()},
+  });
+  await import('../plugin/web/studio/orbit.js?track-test');
+  const canvas = Object.assign(new NodeStub(),{getContext:()=>scene});
+  const layer = new NodeStub();
+  const map = window.orbitalMap(canvas,layer,()=>{}, {live:true});
+  const items = ['running','running','running','waiting','idle','stale','error','completed','unknown']
+    .map((state,i)=>({state,key:String(i),label:'Agent '+i,id:String(i)}));
+  tracks.length=0;
+  map.entries(items);
+  const mint = () => tracks.filter(c=>c==='#6fd7b4bb').length;
+  const dim = () => tracks.filter(c=>c==='#8d9bb429').length;
+  assert.equal(mint(),3);
+  assert.equal(dim(),1);
+  for (const [i,reduced,rich] of [[0,false,true],[7,false,false],[1,true,false],[7,true,false]]) {
+    map.update(i,1000+i*100,reduced,rich);
+    assert.equal(markers.length,3,'all running dots remain visible, including when a finished agent is selected');
+    assert.equal(mint(),3,'density and selection never rebuild the cached tracks');
+  }
+  tracks.length=0;
+  items[1]={...items[1],state:'error',ended:true};
+  map.entries(items);
+  assert.equal(mint(),2);
+  assert.equal(dim(),2);
+  assert.equal(markers.length,2,'static mode updates on a new snapshot');
+  assert.equal(layer.children[1].dataset.glyph,'!');
+  map.entries([]);
+  assert.equal(markers.length,0);
 });
