@@ -84,6 +84,28 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   emit(real); step();
   assert.equal(nodes.graphs.children[0].lastElementChild.firstElementChild,first);
   assert.equal(flashes,1);
+  const frameWithTools = reduceEvents([
+    {type:'session.start',sessionId:'s',project:'Example',timestamp:now,name:'<tag> test'},
+    {type:'tool.start',id:'first',toolId:'r1',toolName:'Read',agentId:'main',sessionId:'s',timestamp:now,summary:'first-file'},
+    {type:'tool.start',id:'second',toolId:'r2',toolName:'Read',agentId:'main',sessionId:'s',timestamp:now,summary:'second-file'},
+    {type:'tool.error',id:'denied',toolId:'r1',toolName:'Read',agentId:'main',sessionId:'s',timestamp:now,status:'denied'},
+  ]);
+  emit(frameWithTools); step();
+  assert.equal(nodes['tool-grid'].children.length,2);
+  const denied = nodes['tool-grid'].children.find(button => button.dataset.state === 'denied');
+  assert.equal(denied.textContent,'×');
+  denied.onclick();
+  assert.equal(nodes['modal-title'].textContent,'Read · Từ chối');
+  const details = nodes.content.children[4].children.flatMap(row => row.children).map(item => item.textContent).join(' ');
+  assert.match(details,/first-file/);
+  assert.doesNotMatch(details,/second-file/);
+  nodes.close.onclick();
+  nodes.inspect.onclick();
+  nodes.content.children[1].onclick();
+  assert.equal(nodes['modal-title'].textContent,'Lỗi đã thấy');
+  nodes.close.onclick();
+  emit(real); step();
+  assert.equal(flashes,2);
   const push = (id,type = 'waiting') => {
     emit(reduceEvents([{id,type,sessionId:'s',timestamp:now}]));
     step();
@@ -109,9 +131,9 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   push('reconnected');
   messages['source-error']({});
   push('recovered');
-  assert.equal(flashes,1,'no buffered or recovery effects');
+  assert.equal(flashes,2,'no buffered or recovery effects');
   push('new','turn.start');
-  assert.equal(flashes,2,'subsequent new event is live');
+  assert.equal(flashes,3,'subsequent new event is live');
   assert.equal(marker.dataset.state,'running');
   nodes.pause.onclick();
   emit(reduceEvents([])); step();

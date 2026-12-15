@@ -103,9 +103,10 @@
       <div id="links"></div>
     </article>
     <article style="--accent:var(--rose)">
-      <button class="head" data-panel="events"><i>∿</i><b>Sự kiện</b><span>Gần đây</span><i>↗</i></button>
+      <button class="head" data-panel="events" title="Mở nhật ký các phiên trong bộ lọc"><i>∿</i><b>Lượt tool</b><span>Mọi sự kiện</span><i>↗</i></button>
+      <div id="outcome-caption" class="clip"></div>
+      <div id="tool-grid" role="group" aria-label="Tối đa 24 lượt tool của agent đang chọn, mới nhất trước"></div>
       <div id="pulse" hidden><span id="pulse-count"></span><div id="activity" class="ticks"></div></div>
-      <div id="events"></div>
     </article>
     <article style="--accent:var(--mint)">
       <button class="head" data-panel="limits"><i>▣</i><b>Hạn mức</b><span>Phiên</span><i>↗</i></button>
@@ -120,6 +121,7 @@
     <span id="received">Chưa có snapshot</span>
   </footer>
 </main>
+<svg id="outcome-route" aria-hidden="true" focusable="false"><path id="outcome-trail" pathLength="1"/></svg>
 <dialog id="modal" aria-labelledby="modal-title">
   <div class="modal-top"><h2 id="modal-title"></h2><button id="close" class="icon" aria-label="Đóng">×</button></div>
   <div class="modal-content" id="content"></div>

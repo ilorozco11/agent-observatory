@@ -1,4 +1,5 @@
-import { assertSnapshot, liveView, motionState, series, BIN_MS, BIN_COUNT, projectGroups, projectSessions, eventSeries, freshEvents, createStudioClock, taskDependencies, constellationSignals } from './live-model.mjs';
+import { assertSnapshot, liveView, motionState, series, BIN_MS, BIN_COUNT, projectGroups, projectSessions, eventSeries, freshEvents, createStudioClock, taskDependencies, constellationSignals,
+  OUTCOME_COLS, ISSUE_LIMIT, toolOutcomes, toolEvidence, outcomeSignal, observedIssues, issueContext } from './live-model.mjs';
 
 const $ = id => document.getElementById(id);
 function el(tag, value, css) {
@@ -56,7 +57,8 @@ const cost = item => item.costIncomplete || !Number.isFinite(item.costUsd) ? '�
 function show(title, ...parts) {
   $('modal-title').textContent = title;
   $('content').replaceChildren(...parts);
-  modal.showModal();
+  if (!modal.open) modal.showModal();
+  else $('close').focus?.({preventScroll:true});
   modal.scrollTop = 0;
   stopAnimation();
 }
@@ -151,6 +153,7 @@ function inspect() {
   const {agents,tasks} = concerns();
   show('Cần xem', el('small','Theo trạng thái cuối cùng trong snapshot lúc ' + clock(current.generatedAt) +
     '. Chọn agent để xem chi tiết, hoặc chọn nhiệm vụ để lọc theo phiên.'),
+    panelLink('Lỗi đã thấy ↗', issues),
     el('h3','Agent chờ bạn hoặc báo lỗi'),
     choices(agents.map(item => [item.agent.name + ' · ' + status(item.agent.status),
       [item.session.project, item.session.id, item.stale ? 'Dữ liệu cũ' : '', item.agent.task].filter(Boolean).join(' · '),
@@ -159,6 +162,42 @@ function inspect() {
     choices(tasks.map(item => [item.task.subject,
       [item.session.project,item.session.id,dependencyText(item)].join(' · '),
       () => focusSession(item.session)]),'Không có nhiệm vụ chờ phụ thuộc.'));
+}
+
+function panelLink(text, action) {
+  const button = el('button',text,'btn evidence-link');
+  button.type = 'button';
+  button.onclick = action;
+  return button;
+}
+
+function issues() {
+  if (!view) return;
+  const {items,total} = observedIssues(view.sessions);
+  show('Lỗi đã thấy', el('small',format(total) + ' sự kiện còn trong lịch sử' +
+    (total > ISSUE_LIMIT ? ' · Hiện ' + ISSUE_LIMIT + ' mục gần nhất' : '') +
+    '. Đây là kết quả ở thời điểm ghi nhận, không xác nhận còn lỗi hay đã xử lý.'),
+    panelLink('Quay lại Cần xem', inspect),
+    choices(items.map(item => {
+      const {event,session,agent} = item;
+      return [clock(event.timestamp) + ' · ' + status(event.status) + ' · ' + event.title,
+        [session.project,agent?.name ?? event.agentId ?? 'Phiên', event.detail].filter(Boolean).join(' · '),
+        () => showIssue(item)];
+    }), 'Không thấy lỗi, từ chối hoặc gián đoạn trong lịch sử giữ lại. Không có dữ liệu không có nghĩa mọi lượt đều tốt.'));
+}
+
+function showIssue(item) {
+  const {session,agent,event} = item;
+  show('Bằng chứng · ' + event.title, el('small',session.project + ' · ' + session.id + ' · ' +
+    (agent?.name ?? event.agentId ?? 'Phiên')),
+    rows([['Ghi nhận lúc', localClock.detail(event.timestamp)], ['Trạng thái lúc xảy ra',status(event.status)],
+      ['Chi tiết đã ghi nhận',event.detail]]),
+    el('h3',agent ? 'Nhật ký quanh sự kiện · Cùng agent' : 'Nhật ký quanh sự kiện · Phiên'),
+    rows(issueContext(item), 'Không còn bối cảnh trong bản chụp đã mở.', e => [
+      (e.id === event.id && e.agentId === event.agentId ? '▶ ' : '') + eventRow(e)[0],
+      eventRow(e)[1],
+    ]),
+    panelLink('Quay lại Lỗi đã thấy', issues));
 }
 
 function selectedLog() {
@@ -298,6 +337,87 @@ function eventRow(e) {
   return [clock(e.timestamp) + ' · ' + e.title,
     [e.project, e.sessionId, e.agentId, e.status, e.detail].filter(Boolean).join(' · ')];
 }
+const outcomeGlyphs = {
+  success:'✓', error:'!', denied:'×', cancelled:'■', running:'▶', unknown:'?',
+};
+let outcomeSlots = [], outcomeNodes = new Map(), outcomeTab;
+
+function showTool(item) {
+  const {session,agent,tool} = item;
+  show(tool.name + ' · ' + status(tool.status), el('small',session.project + ' · ' + session.id + ' · ' + agent.name),
+    rows([['Bắt đầu',localClock.detail(tool.startedAt)], ['Kết thúc',localClock.detail(tool.endedAt)],
+      ['Thời lượng', Number.isFinite(tool.durationMs) ? format(tool.durationMs) + ' ms' : null],
+      ['Chi tiết đã ghi nhận',tool.summary]]),
+    el('p',tool.status === 'success' ? 'Công cụ đã trả kết quả thành công. Không phải xác nhận bài test đậu.' :
+      tool.status === 'unknown' ? 'Chưa có kết quả được xác nhận cho lượt này.' : 'Theo kết quả công cụ được ghi nhận.'),
+    el('h3','Sự kiện khớp mã lượt tool'),
+    rows(toolEvidence(item), 'Không còn hoặc chưa có sự kiện mang đúng mã lượt này.', eventRow));
+}
+
+function setOutcomeTab(key, focus = false) {
+  outcomeTab = key;
+  for (const [id,button] of outcomeNodes) button.tabIndex = id === key ? 0 : -1;
+  if (focus) outcomeNodes.get(key)?.focus();
+}
+
+function outcomeGrid() {
+  const {agent} = data();
+  const grid = $('tool-grid'), caption = $('outcome-caption');
+  outcomeSlots = toolOutcomes(view.selected);
+  caption.textContent = agent && outcomeSlots.length
+    ? outcomeSlots.length + ' lượt gần nhất · ' + agent.name
+    : agent ? 'Chưa ghi nhận tool · ' + agent.name : 'Chưa chọn agent';
+  caption.title = caption.textContent;
+  const signature = JSON.stringify(outcomeSlots.map(({key}) => key));
+  const layoutChanged = panelKeys.get('tool-grid') !== signature;
+  const restore = layoutChanged && !modal.open && Array.from(outcomeNodes.values()).includes(document.activeElement);
+  if (layoutChanged) {
+    stopOutcomeEffect();
+    panelKeys.set('tool-grid',signature);
+    const nodes = new Map();
+    for (const {key} of outcomeSlots) {
+      const button = outcomeNodes.get(key) ?? el('button',null,'outcome-tile');
+      button.type = 'button';
+      button.onfocus = () => setOutcomeTab(key);
+      button.onclick = () => {
+        const item = outcomeSlots.find(item => item.key === key);
+        if (item) showTool(item);
+      };
+      button.onkeydown = e => {
+        const i = outcomeSlots.findIndex(item => item.key === key);
+        const last = outcomeSlots.length-1;
+        const move = {ArrowRight:i+1, ArrowLeft:i-1, ArrowDown:i+OUTCOME_COLS, ArrowUp:i-OUTCOME_COLS, Home:0, End:last};
+        if (!Object.hasOwn(move,e.key)) return;
+        e.preventDefault();
+        const target = outcomeSlots[Math.min(last,Math.max(0,move[e.key]))];
+        if (target) setOutcomeTab(target.key,true);
+      };
+      nodes.set(key,button);
+    }
+    outcomeNodes = nodes;
+    grid.replaceChildren(...nodes.values());
+    grid.hidden = !nodes.size;
+    const retained = nodes.has(outcomeTab);
+    setOutcomeTab(retained ? outcomeTab : outcomeSlots[0]?.key, restore && retained);
+    if (restore && !retained) document.querySelector('[data-panel="events"]').focus();
+  }
+  for (const {key,tool} of outcomeSlots) {
+    const button = outcomeNodes.get(key);
+    const state = Object.hasOwn(outcomeGlyphs,tool.status) ? tool.status : 'unknown';
+    const desc = [tool.name,status(state),clock(tool.startedAt ?? tool.endedAt),tool.summary].filter(Boolean).join(' · ');
+    if (button.dataset.state !== state) {
+      button.dataset.state = state;
+      button.textContent = outcomeGlyphs[state];
+    }
+    if (button.title !== desc) { button.title = desc; button.setAttribute('aria-label', desc); }
+  }
+  // Open the existing broad log separately. The tile grid always describes
+  // one agent; the link and the six charts continue to respect session filters.
+  const source = document.querySelector('[data-panel="events"]');
+  source.onclick = () => show('Mọi sự kiện', el('small', 'Các phiên trong bộ lọc · ' +
+    clock(current?.generatedAt)), rows(view.events,undefined,eventRow));
+}
+
 function panel(id, values, empty, expanded = () => rows(values,empty)) {
   // Bind details to the newest snapshot even when its five visible rows match.
   const button = document.querySelector('[data-panel="'+id+'"]');
@@ -429,6 +549,7 @@ function handoffs(session, selected) {
 }
 
 const effects = new Map();
+let highlightedTile;
 function play(node, keys, duration) {
   if (!node?.animate) return;
   effects.get(node)?.cancel();
@@ -436,10 +557,38 @@ function play(node, keys, duration) {
   effects.set(node,fx);
   fx.onfinish = () => { if (effects.get(node) === fx) effects.delete(node); };
 }
+function stopOutcomeEffect() {
+  for (const node of [highlightedTile,$('outcome-trail')]) {
+    effects.get(node)?.cancel();
+    effects.delete(node);
+  }
+  highlightedTile = null;
+}
 function stopEffects() {
   orbit.clearSignals?.();
   for (const fx of effects.values()) fx.cancel();
   effects.clear();
+  highlightedTile = null;
+}
+function traceOutcome(tile) {
+  const route = $('outcome-trail');
+  const node = Array.from($('node-layer').children)
+    .find(button => !button.hidden && button.dataset.key === view.selected?.key);
+  if (view.selected?.stale || !route?.animate || !node || !document.elementFromPoint ||
+      document.body.classList.contains('full')) return;
+  const center = element => {
+    const box = element.getBoundingClientRect();
+    const x = box.left + box.width/2, y = box.top + box.height/2;
+    const top = document.elementFromPoint(x,y);
+    return box.width && box.height && element.contains(top) ? [x,y] : null;
+  };
+  const start = center(node), end = center(tile);
+  if (!start || !end) return;
+  const [a,b] = start, [x,y] = end, m = (b+y)/2;
+  route.setAttribute('d','M '+a+' '+b+' C '+a+' '+m+' '+x+' '+m+' '+x+' '+y);
+  play(route,[{strokeDashoffset:0,opacity:.85},
+    {strokeDashoffset:-.87,opacity:.85,offset:.85},
+    {strokeDashoffset:-.99,opacity:0}],520);
 }
 function changedSignals(previous) {
   const events = freshEvents(previous,view);
@@ -449,6 +598,14 @@ function changedSignals(previous) {
   const sameAgent = e => e.agentId === agent?.id && e.sessionId === session?.id;
   if (events.some(sameAgent))
     play($('headline'),[{opacity:.35,transform:'translateY(7px)'},{opacity:1,transform:'none'}],320);
+  const tile = outcomeNodes.get(outcomeSignal(events,outcomeSlots));
+  if (tile) {
+    stopOutcomeEffect();
+    highlightedTile = tile;
+    traceOutcome(tile);
+    play(tile,[{boxShadow:'inset 0 0 0 2px #ffdb91'},
+      {boxShadow:'inset 0 0 0 2px #ffdb9100'}],460);
+  }
   if (events.some(e => [0,1,5].some(i => series[i][2](e)))) {
     play($('pulse-count'),[
       {boxShadow:'0 0 0 0 #ff8498b3, 0 0 0 1px #ff849880'},
@@ -468,8 +625,8 @@ function changedSignals(previous) {
   const currentEvent = events.find(sameAgent);
   const panelId = currentEvent && (currentEvent.type.startsWith('model.') ? 'models' :
     currentEvent.type.startsWith('tool.') ? 'trace' : ['agent.start','agent.end'].includes(currentEvent.type) ? 'links' :
-    currentEvent.type === 'task.update' ? 'tasks' : currentEvent.type === 'usage' ? 'tokens' : 'events');
-  if (panelId) play($(panelId).parentElement,
+    currentEvent.type === 'task.update' ? 'tasks' : currentEvent.type === 'usage' ? 'tokens' : 'tool-grid');
+  if (panelId) play($(panelId)?.parentElement,
     [{boxShadow:'inset 0 0 0 1px #ffcd77cc, inset 0 0 28px #ffcd771b'},
       {boxShadow:'inset 0 0 0 1px #ffcd7700, inset 0 0 28px #ffcd7700'}],1250);
 }
@@ -494,7 +651,7 @@ function panels() {
   panel('tokens',a ? tokens(a).map(([name,value],i) => [name,value,
     scale > 0 && Number.isFinite(usage[i]) ? usage[i]/scale : null]) : [],'Chưa có dữ liệu token.');
   handoffs(s,a);
-  panel('events',view.events.slice(0,5).map(e => [e.title,clock(e.timestamp)]),'Chưa có sự kiện.',() => rows(view.events,undefined,eventRow));
+  outcomeGrid();
   const limitRow = (name,n) => [name,percent(n),Number.isFinite(n) ? n/100 : null];
   panel('limits',s ? [['Dự án',s.project],limitRow('Context',s.contextPercent),['Chi phí',cost(s)],
     ...s.rateLimits.map(r => limitRow(r.kind,r.percentUsed))] : [],'Chưa có dữ liệu phiên.');
@@ -754,9 +911,11 @@ $('help').onclick = () => show('Cách đọc Studio',
   el('p','▶ đang chạy · Ⅱ chờ bạn · ! lỗi · ◷ dữ liệu cũ · ○ nghỉ · □ kết thúc · ? chưa rõ. Màu vàng đánh dấu agent đang chọn.'),
   el('p','Một chấm sáng chạy từ cha sang con khi mở agent, ngược lại khi agent kết thúc. Kết thúc không đồng nghĩa thành công. Các vòng lóe theo sự kiện mới; vệt sáng nền chỉ là hiệu ứng. Chọn Tĩnh để dừng chuyển động.'),
   el('p','Biểu đồ đếm sự kiện còn trong snapshot, không phải số đo mỗi giây. “—” là chưa có thông tin. Chi phí do Claude ước tính, không cộng token của phiên và agent.'),
+  el('p','Lượt tool: tối đa 24 công cụ của agent đang chọn, mới nhất trước. ▶ chạy · ✓ trả kết quả · ! lỗi · × từ chối · ■ gián đoạn · ? chưa rõ. Dùng phím mũi tên để đi giữa các ô và Enter để đọc chi tiết. Mở tiêu đề để xem mọi sự kiện trong bộ lọc. “Lỗi đã thấy” không xác nhận lỗi vẫn còn.'),
   el('p','Đường sáng nối tới biểu đồ có tín hiệu gần nhất của agent đang chọn trong 5 phút. Cột ở Model đếm lượt gọi model của agent; ở Sự kiện đếm các sự kiện bắt đầu, thành công, lỗi và từ chối công cụ của bộ lọc. Mỗi cột là 10 giây, không phải âm thanh.'),
   el('small','/ tìm kiếm · Esc thoát bản đồ. Hộp chi tiết giữ số liệu tại thời điểm mở. Dữ liệu mẫu là các phiên minh họa riêng, không dùng nhật ký thật.'));
 function expand() {
+  stopOutcomeEffect();
   const on = document.body.classList.toggle('full');
   for (const node of document.querySelectorAll('main > :not(.mission)')) node.inert = on;
   $('expand').title = on ? 'Thu nhỏ bản đồ' : 'Mở rộng bản đồ';
@@ -765,6 +924,8 @@ function expand() {
   orbit.resize();
 }
 $('expand').onclick = expand;
+window.addEventListener('resize', stopOutcomeEffect,{passive:true});
+window.addEventListener('scroll', stopOutcomeEffect,{capture:true,passive:true});
 document.addEventListener('keydown', e => {
   if (modal.open || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Escape' && document.body.classList.contains('full')) expand();

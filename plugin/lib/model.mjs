@@ -98,6 +98,8 @@ function updateIdentity(agent, event) {
   }
 }
 
+const observedToolId = event => text(event.toolId, 240) || event.id;
+
 function eventView(event, agentId, at) {
   const titles = {
     'session.start': 'Session started', 'session.end': 'Session ended',
@@ -117,11 +119,12 @@ function eventView(event, agentId, at) {
     id: event.id, type: event.type, timestamp: iso(at), agentId,
     title: text(event.title, 180) || titles[event.type],
     detail: text(event.summary || event.task || event.taskRecord?.subject, 600), status,
+    ...(event.type.startsWith('tool.') ? {toolId: observedToolId(event)} : {}),
   };
 }
 
 function updateTool(agent, event, at) {
-  const id = text(event.toolId, 240) || event.id;
+  const id = observedToolId(event);
   let tool = agent._tools.get(id);
   if (!tool) {
     tool = {

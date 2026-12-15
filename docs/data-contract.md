@@ -39,3 +39,8 @@ Since 0.2, `model.start` and `model.end` carry sessionId, agentId, requestId, ti
 `GET /api/office-demo` returns `{mode:'demo',frames:[{id,label,snapshot}]}`. This endpoint is synthetic only and never changes the live journal. Office uses the same `/api/state` and `/api/events` for real data.
 
 Web assets live in `plugin/web/`; shared data code in `plugin/lib/`; CLI/server in `plugin/scripts/`. `AGENT_OBSERVATORY_HOME` defaults to `~/.claude/agent-observatory`; server binds only `127.0.0.1` at `47831`. Node 22+; no package install or external runtime dependencies.
+
+Tool events may expose additive `toolId`, the same observed identifier as
+`agent.tools[].id`. Match within session and agent only. When the hook did
+not provide an identifier, the event and its single tool record use the
+same event ID; never infer a pair from timestamps, command or tool name.

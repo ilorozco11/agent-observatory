@@ -223,3 +223,63 @@ export function freshEvents(before, after) {
   }
   return fresh;
 }
+
+export const OUTCOME_COLS = 6;
+export const OUTCOME_LIMIT = 4 * OUTCOME_COLS;
+export const ISSUE_LIMIT = 100;
+
+const outcomeKey = (sessionId, agentId, toolId) => JSON.stringify([sessionId,agentId,toolId]);
+
+export function toolOutcomes(selected) {
+  const {session,agent} = selected ?? {};
+  return (agent?.tools ?? []).slice(0, OUTCOME_LIMIT).map(tool => ({
+    key: outcomeKey(session.id,agent.id,tool.id), session, agent, tool,
+  }));
+}
+
+export function outcomeSignal(fresh, outcomes) {
+  const keys = new Set(outcomes.map(item => item.key));
+  // Caller only supplies new, unplayed hooks. No timestamps or tool names are
+  // used to infer matching identities (two concurrent Read calls can overlap).
+  for (const e of fresh) {
+    if (!e.type.startsWith('tool.') || !e.agentId || !e.toolId) continue;
+    const key = outcomeKey(e.sessionId,e.agentId,e.toolId);
+    if (keys.has(key)) return key;
+  }
+  return null;
+}
+
+export function toolEvidence({agent,tool}) {
+  return agent.events.filter(e => e.agentId === agent.id && e.toolId === tool.id);
+}
+
+const issueEvent = e =>
+  (e.type.startsWith('tool.') && ['error','denied','cancelled'].includes(e.status)) ||
+  (['turn.end','agent.end','session.end'].includes(e.type) && e.status === 'error');
+
+export function observedIssues(sessions) {
+  const found = [];
+  for (const session of sessions) {
+    const seen = new Set();
+    const agents = new Map(session.agents.map(agent => [agent.id,agent]));
+    // The separate per-agent rings can retain failures that a busy sibling
+    // has displaced from the session ring. Count overlap only once.
+    for (const events of [session.events,...session.agents.map(agent => agent.events)]) {
+      for (const e of events) {
+        if (!issueEvent(e)) continue;
+        const key = JSON.stringify([e.agentId,e.id]);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        found.push({event:e, session, agent:agents.get(e.agentId)});
+      }
+    }
+  }
+  found.sort((a,b) => Date.parse(b.event.timestamp) - Date.parse(a.event.timestamp));
+  return {total:found.length, items:found.slice(0,ISSUE_LIMIT)};
+}
+
+export function issueContext({event,agent,session}, radius = 3) {
+  const stream = agent?.events ?? session.events;
+  const index = stream.findIndex(e => e.id === event.id && e.agentId === event.agentId);
+  return index < 0 ? [] : stream.slice(Math.max(0,index-radius),index+radius+1).reverse();
+}
