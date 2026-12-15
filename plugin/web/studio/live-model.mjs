@@ -152,6 +152,24 @@ export function liveView(snapshot, sessionId = '', pinned = null, now = Date.par
   };
 }
 
+// blockedBy records are additive. Keep the source untouched, resolving only
+// explicitly completed prerequisites in THIS session. Missing is not done.
+export function taskDependencies(session) {
+  const tasks = session?.tasks ?? [];
+  const byId = new Map(tasks.map(task => [task.id,task]));
+  return tasks.map(task => {
+    const waiting = [], unknown = [];
+    if (task.status !== 'completed') {
+      for (const id of task.blockedBy) {
+        const dependency = byId.get(id);
+        if (!dependency || dependency === task || dependency.status === 'deleted') unknown.push(id);
+        else if (dependency.status !== 'completed') waiting.push(dependency);
+      }
+    }
+    return {task, waiting, unknown};
+  });
+}
+
 export function motionState({ density, reduced, hidden, paused, disconnected, selected, now }) {
   const rich = density === 'dense';
   const moving = Boolean(selected && density !== 'off' && !reduced && !hidden && !paused && !disconnected);

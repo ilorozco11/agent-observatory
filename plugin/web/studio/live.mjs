@@ -1,4 +1,4 @@
-import { assertSnapshot, liveView, motionState, series, BIN_MS, BIN_COUNT, projectGroups, projectSessions, eventSeries, freshEvents, createStudioClock } from './live-model.mjs';
+import { assertSnapshot, liveView, motionState, series, BIN_MS, BIN_COUNT, projectGroups, projectSessions, eventSeries, freshEvents, createStudioClock, taskDependencies } from './live-model.mjs';
 
 const $ = id => document.getElementById(id);
 function el(tag, value, css) {
@@ -133,9 +133,16 @@ function explore() {
 
 function concerns() {
   const agents = view.agents.filter(({agent}) => !agent.endedAt && ['waiting','error'].includes(agent.status));
-  const tasks = view.sessions.flatMap(s => s.tasks.filter(t => t.status !== 'completed' && t.blockedBy.length)
-    .map(t => ({session:s,task:t})));
+  const tasks = view.sessions.flatMap(session => taskDependencies(session)
+    .filter(t => t.waiting.length || t.unknown.length).map(t => ({session, ...t})));
   return {agents,tasks};
+}
+
+function dependencyText({waiting,unknown}, compact = false) {
+  return [
+    waiting.length ? 'Chờ ' + (compact ? waiting.length : waiting.map(t => '#' + t.id + ' ' + t.subject).join(', ')) : '',
+    unknown.length ? 'Chưa rõ ' + (compact ? unknown.length : unknown.map(id => '#' + id).join(', ')) : '',
+  ].filter(Boolean).join(' · ');
 }
 
 function inspect() {
@@ -148,9 +155,9 @@ function inspect() {
       [item.session.project, item.session.id, item.stale ? 'Dữ liệu cũ' : '', item.agent.task].filter(Boolean).join(' · '),
       () => focusSession(item.session,item.key)]),'Không có agent đang chờ hoặc báo lỗi.'),
     el('h3','Nhiệm vụ có phụ thuộc'),
-    choices(tasks.map(({task,session}) => [task.subject,
-      [session.project,session.id,'Chờ: ' + task.blockedBy.join(', ')].join(' · '),
-      () => focusSession(session)]),'Không có nhiệm vụ chờ phụ thuộc.'));
+    choices(tasks.map(item => [item.task.subject,
+      [item.session.project,item.session.id,dependencyText(item)].join(' · '),
+      () => focusSession(item.session)]),'Không có nhiệm vụ chờ phụ thuộc.'));
 }
 
 function selectedLog() {
@@ -466,9 +473,10 @@ function panels() {
     allTools.set(t.name, (allTools.get(t.name) ?? 0)+1);
   const ranked = [...allTools].sort((a,b) => b[1]-a[1]);
   panel('calls',ranked.map(([k,v]) => [k,format(v),v/ranked[0][1]]),'Chưa ghi nhận lần gọi công cụ nào.');
-  const tasks = s?.tasks ?? [];
-  panel('tasks',tasks.map(t => [t.subject,t.blockedBy.length && t.status !== 'completed' ? 'Chờ ' + t.blockedBy.length : status(t.status)]),'Phiên chưa có nhiệm vụ được ghi nhận.',
-    () => rows(tasks.map(t => [t.subject,[status(t.status),t.owner,t.blockedBy.length ? 'Chờ: '+t.blockedBy.join(', ') : null].filter(Boolean).join(' · ')])));
+  const tasks = taskDependencies(s);
+  panel('tasks',tasks.map(t => [t.task.subject,dependencyText(t,true) || status(t.task.status)]),'Phiên chưa có nhiệm vụ được ghi nhận.',
+    () => rows(tasks.map(t => ['#' + t.task.id + ' ' + t.task.subject,
+      [status(t.task.status),t.task.owner,dependencyText(t)].filter(Boolean).join(' · ')])));
   panel('trace',a?.tools.map(t => [t.name, status(t.status)]) ?? [],'Agent chưa gọi công cụ.',() => rows(a ? toolRows(a) : []));
   const model = a?.modelActivity;
   panel('models',a ? [['Agent',a.name],['Model',a.model ?? '—'],['Trạng thái',label(view.selected)],

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { reduceEvents } from '../plugin/lib/model.mjs';
-import { liveView, projectGroups, projectSessions, freshEvents } from '../plugin/web/studio/live-model.mjs';
+import { liveView, projectGroups, projectSessions, freshEvents, taskDependencies } from '../plugin/web/studio/live-model.mjs';
 
 const now = Date.UTC(2026, 0, 2, 11);
 const start = (sessionId, cwd) => ({timestamp:now-1000, project:'alpha', sessionId, cwd, type:'session.start'});
@@ -74,6 +74,26 @@ test('Studio never replays bursts on first load, repeated snapshots, time passag
   const next = snapshot();
   assert.deepEqual(freshEvents(first,next).map(e=>[e.sessionId,e.id,e.type]),[['api','same','agent.start']]);
   assert.deepEqual(freshEvents(next,{...snapshot(),now:now+200}),[]);
+});
+
+test('Studio derives outstanding prerequisites from the same session, without guessing missing IDs', () => {
+  const record = (sessionId, id, status, blockedBy = []) => ({
+    type:'task.update', sessionId, timestamp:now, taskRecord:{id, status, blockedBy},
+  });
+  const frame = reduceEvents([
+    record('a','1','completed'), record('a','2','pending'), record('a','3','deleted'),
+    record('a','4','in_progress',['1','2','3','4','5']), record('a','6','completed',['2']),
+    record('b','2','completed'), record('b','5','completed'),
+  ]);
+  const original = JSON.stringify(frame);
+  const session = frame.sessions.find(s => s.id === 'a');
+  const deps = taskDependencies(session);
+  const item = deps.find(t => t.task.id === '4');
+  assert.deepEqual(item.waiting.map(t => t.id),['2']);
+  assert.deepEqual(item.unknown,['3','4','5']);
+  assert.equal(deps.filter(t => t.waiting.length || t.unknown.length).length,1);
+  assert.deepEqual(taskDependencies(),[]);
+  assert.equal(JSON.stringify(frame),original);
 });
 
 test('Studio pins the same orbit after two equally named agents reorder in the same session', () => {

@@ -25,6 +25,7 @@ Muốn quản lý server thủ công: chạy `npm start` trong terminal riêng t
 ## Đọc màn hình desktop
 
 - **Studio trực tiếp:** lọc dự án → phiên → agent. Chỉ nhóm khi tên dự án và thư mục làm việc trùng chính xác; nếu thiếu thư mục, bị rút gọn hoặc đã che tên, các phiên vẫn tách riêng. Bấm **Xem … phiên** để xem từng phiên, dải hoạt động để mở nhật ký agent, hoặc **Cần xem** để tìm agent chờ, lỗi và nhiệm vụ có phụ thuộc. Đường sáng nối đến tín hiệu gần nhất của agent đã chọn nếu có trong cửa sổ 5 phút. Các biểu đồ vẫn tổng hợp theo phạm vi lọc.
+- **Nhiệm vụ:** phần “Cần xem” bỏ qua các phụ thuộc đã hoàn thành trong cùng phiên. “Chưa rõ” là mã tự tham chiếu, đã xóa hoặc không có trong dữ liệu. Mở bảng để đọc tên các việc còn chờ.
 - **Agent đang chọn:** trên khung bên trái, thẻ vàng cho biết tên agent, phiên và công cụ gần nhất nếu có. Bấm thẻ hoặc tên dưới quỹ đạo để xem chi tiết. Khi chiều cao không đủ và có nhiều agent, Studio dành chỗ cho danh sách thay vì lặp lại thẻ.
 - **Điều phối:** chỉ hiển thị quan hệ cha → con được ghi nhận. Sơ đồ hiển thị tối đa năm nhánh; mở tiêu đề để chọn bất kỳ agent con nào trong đúng phiên.
 - **Kiểm tra một màn hình:** ở 1280×720, 1366×768, 1440×900 hoặc 1920×1080, mở Studio với thu phóng 100%. Kiểm tra đủ tám bảng, danh sách, bản đồ, sáu biểu đồ và điều khiển mà không cuộn trang. Danh sách dài cuộn bên trong khung. Không có sự kiện thì hiển thị trạng thái chờ, không phát dữ liệu minh họa thay thế.
