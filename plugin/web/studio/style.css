@@ -32,7 +32,7 @@ h1{font-size:clamp(1.27rem,1.65vw,1.94rem);letter-spacing:-.055em}
 .micro,.head span,.rail-title,.orbit-nav h2,.kpi span,.mode{font: .75rem/1.25 var(--m);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 .micro{display:block;margin-top:3px}
 .system{text-align:right}
-#utc{display:block;font:1.25rem/1.1 var(--m);letter-spacing:.04em}
+#local-clock{display:block;font:1.25rem/1.1 var(--m);letter-spacing:.04em}
 #kpis{display:flex;flex:1;justify-content:space-around}
 .kpi{display:grid;gap:4px;text-align:left;justify-content:start}
 .kpi b{font:700 clamp(1.1rem,1.54vw,1.8rem)/1 var(--d);font-variant-numeric:tabular-nums;letter-spacing:-.035em}
@@ -220,7 +220,7 @@ th{position:sticky;top:0;background:#121317;color:var(--gold);font-weight:400}
  #elapsed{font-size:.75rem}.tools button,.icon{width:38px;height:38px}
  #kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:3px}.kpi span{font-size:.75rem}.kpi b{font-size:1rem}
  .kpi small{font-size:.8125rem}
- .head span{display:none}.system .micro{font-size:.75rem}#utc{font-size:1rem}
+ .head span{display:none}.system .micro{font-size:.75rem}#local-clock{font-size:1rem}
  main{padding:0 9px 10px;grid-template-columns:minmax(0,1fr)}
  .chart{padding:6px;min-height:70px}
  .chart .line{gap:3px}.chart .line span:last-child{letter-spacing:-.04em}

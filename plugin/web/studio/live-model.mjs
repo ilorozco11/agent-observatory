@@ -13,6 +13,25 @@ export const BIN_MS = 10000;
 export const MAP_LIMIT = 11;
 export const age = (v, now) => v ? Math.max(0, now - Date.parse(v)) : Infinity;
 
+// Presentation only. The default time zone belongs to the viewing browser,
+// not the collector, the locale or a hard-coded offset. The formatter applies
+// the offset for each event's own date, including DST transitions.
+export function createStudioClock() {
+  const options = {hourCycle:'h23', hour:'2-digit', minute:'2-digit', second:'2-digit'};
+  const time = new Intl.DateTimeFormat('vi-VN',options);
+  const detail = new Intl.DateTimeFormat('vi-VN',{...options,day:'2-digit',month:'2-digit',year:'numeric'});
+  function display(formatter, value) {
+    if (typeof value !== 'string' && typeof value !== 'number' && !(value instanceof Date)) return '—';
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? formatter.format(date) : '—';
+  }
+  return {
+    zone:time.resolvedOptions().timeZone,
+    time:value => display(time,value),
+    detail:value => display(detail,value),
+  };
+}
+
 export function assertSnapshot(snapshot, demoRequested = false) {
   if (snapshot?.schemaVersion !== 1 || !Number.isFinite(Date.parse(snapshot.generatedAt)) ||
       !['demo', 'live'].includes(snapshot.source?.mode) || !Array.isArray(snapshot.sessions) ||
@@ -46,11 +65,69 @@ function recent(snapshot, sessions) {
   }
   const all = indices.get(snapshot);
   if (sessions.length === snapshot.sessions.length) return all;
-  return sessions.length ? all.filter(e => e.sessionId === sessions[0].id) : [];
+  const ids = new Set(sessions.map(s => s.id));
+  return all.filter(e => ids.has(e.sessionId));
 }
 
-export function liveView(snapshot, sessionId = '', pinned = null, now = Date.parse(snapshot.generatedAt)) {
-  const sessions = snapshot.sessions.filter(s => !sessionId || s.id === sessionId);
+// A collector may report identical project names for unrelated directories.
+// Match only an exact, untruncated working directory. Unidentified sessions
+// remain separate. Keys are internal: never place paths in DOM, URLs or logs.
+const groups = new WeakMap();
+export function projectGroups(snapshot) {
+  if (groups.has(snapshot)) return groups.get(snapshot);
+  const byKey = new Map();
+  for (const session of snapshot.sessions) {
+    const {cwd, project, id} = session;
+    const key = typeof cwd === 'string' && cwd.trim() && cwd.length < 300 && !cwd.includes('[redacted]')
+      ? JSON.stringify(['cwd', project, cwd]) : JSON.stringify(['session', id]);
+    if (!byKey.has(key)) byKey.set(key, {key, project, sessions:[]});
+    byKey.get(key).sessions.push(session);
+  }
+  const projects = [...byKey.values()];
+  const names = new Map();
+  for (const group of projects) names.set(group.project, (names.get(group.project) ?? 0) + 1);
+  for (const group of projects) {
+    const suffix = names.get(group.project) > 1 ? ' · ' + group.sessions[0].id : '';
+    group.label = group.project + suffix + ' (' + group.sessions.length + ')';
+  }
+  groups.set(snapshot, projects);
+  return projects;
+}
+
+export function projectSessions(snapshot, key) {
+  return key ? projectGroups(snapshot).find(g => g.key === key)?.sessions ?? [] : snapshot.sessions;
+}
+
+// The highlighted sparkline follows the selected agent's latest *measured*
+// matching event in the chart window, not the node's orbit position.
+export function activeSignal(events, selected, now) {
+  if (!selected) return -1;
+  for (const event of events) {
+    if (now - event.at >= BIN_COUNT * BIN_MS) break;
+    if (event.sessionId !== selected.session.id || event.agentId !== selected.agent.id ||
+        !Number.isFinite(event.at) || event.at > now) continue;
+    const index = series.findIndex(([, , accepts]) => accepts(event));
+    if (index !== -1) return index;
+  }
+  return -1;
+}
+
+// The roster sorts by recency. Orbits are identities, not ranks: let an
+// incoming agent take a vacated position, never displace a retained peer.
+function stableSlots(visible, previous) {
+  if (!previous?.length) return visible;
+  const incoming = new Map(visible.map(item => [item.key,item]));
+  const slots = visible.map((_,i) => {
+    const item = incoming.get(previous[i]?.key);
+    if (item) incoming.delete(item.key);
+    return item;
+  });
+  const free = incoming.values();
+  return slots.map(item => item ?? free.next().value);
+}
+
+export function liveView(snapshot, sessionId = '', pinned = null, now = Date.parse(snapshot.generatedAt), projectKey = '', previousMap = []) {
+  const sessions = projectSessions(snapshot, projectKey).filter(s => !sessionId || s.id === sessionId);
   const agents = sessions.flatMap(session => session.agents.map(agent => ({
     key: JSON.stringify([session.id, agent.id]), session, agent,
     stale: snapshot.source.mode === 'live' && !agent.endedAt &&
@@ -60,14 +137,16 @@ export function liveView(snapshot, sessionId = '', pinned = null, now = Date.par
     || a.key.localeCompare(b.key));
   const events = recent(snapshot,sessions);
   const selected = agents.find(a => a.key === pinned) ?? agents[0] ?? null;
-  const map = agents.slice(0, MAP_LIMIT);
-  if (selected && !map.includes(selected)) map[MAP_LIMIT - 1] = selected;
+  const visible = agents.slice(0, MAP_LIMIT);
+  if (selected && !visible.includes(selected)) visible[MAP_LIMIT - 1] = selected;
+  const map = stableSlots(visible, previousMap);
   const count = status => agents.filter(a => !a.agent.endedAt && a.agent.status === status).length;
   const totals = [sessions.length, agents.length, count('running'), count('waiting'),
     agents.reduce((sum, a) => sum + a.agent.toolCalls, 0)];
   const newest = sessions.reduce((max, s) => Math.max(max, Date.parse(s.lastEventAt)), 0);
   return {
     now, sessions, agents, selected, map, totals, events, bins: eventSeries(events, now),
+    signal:activeSignal(events, selected, now),
     stale: snapshot.source.mode === 'live' && sessions.length > 0 &&
       now - newest > (snapshot.source.staleAfterMs ?? 90_000),
   };
@@ -78,4 +157,27 @@ export function motionState({ density, reduced, hidden, paused, disconnected, se
   const moving = Boolean(selected && density !== 'off' && !reduced && !hidden && !paused && !disconnected);
   const flash = moving && !selected.stale ? Math.max(0, 1 - age(selected.agent.lastEventAt, now) / 6000) : 0;
   return { moving, rich, flash };
+}
+
+// A fresh snapshot can include overlapping events and reordered sessions.
+// Animate only newly observed, recent collector records, never a heartbeat,
+// elapsed chart bin, user selection, initial load or old history on reconnect.
+export function freshEvents(before, after) {
+  if (!before || !after || before.events === after.events) return [];
+  const key = e => JSON.stringify([e.sessionId, e.id]);
+  const known = new Set();
+  for (const e of before.events) {
+    if (after.now - e.at >= 6000) break;
+    known.add(key(e));
+  }
+  const fresh = [];
+  for (const e of after.events) {
+    if (after.now - e.at >= 6000) break; // liveView.events is newest first
+    if (!e.id || !Number.isFinite(e.at) || e.at > after.now) continue;
+    const id = key(e);
+    if (known.has(id)) continue;
+    known.add(id);
+    fresh.push(e);
+  }
+  return fresh;
 }

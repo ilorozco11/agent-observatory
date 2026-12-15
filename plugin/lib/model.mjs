@@ -56,14 +56,14 @@ function agentRecord(id, event, at) {
     model: null, costUsd: null, costEstimated: null, costIncomplete: null, tokens: tokens(null),
     toolCalls: 0, errors: 0, files: [], tools: [], events: [], modelActivity: null,
     _tools: new Map(), _files: new Set(), _lastStatusAt: -Infinity,
-    _modelRequests: new Map(), _modelBoundaryAt: -Infinity,
+    _modelRequests: new Map(), _modelBoundaryAt: -Infinity, _interruptedAt: -Infinity,
   };
 }
 
-function sessionRecord(id, event, at) {
+function sessionRecord(id, at) {
   return {
-    id, project: text(event.project, 160) || 'Unknown project',
-    cwd: text(event.cwd, 400), status: 'unknown',
+    id, project: 'Unknown project',
+    cwd: null, status: 'unknown',
     startedAt: iso(at), lastEventAt: iso(at), endedAt: null,
     model: null, contextPercent: null, rateLimits: [], costUsd: null, costEstimated: null, costIncomplete: null,
     tokens: tokens(null), agents: [], tasks: [], events: [],
@@ -133,10 +133,13 @@ function updateTool(agent, event, at) {
   }
   if (text(event.toolName, 100)) tool.name = text(event.toolName, 100);
   if (text(event.summary, 400)) tool.summary = text(event.summary, 400);
+  // Late results may resolve a tool from an interrupted turn, but must
+  // not put that turn back to work or dismiss a newer permission dialog.
+  const beforeInterrupt = tool.startedAt && time(tool.startedAt) <= agent._interruptedAt;
   if (event.type === 'tool.start') {
     if (tool.startedAt === null || at < time(tool.startedAt)) tool.startedAt = iso(at);
     // A repeated PreToolUse must not resurrect an already finished call.
-    if (!TERMINAL_TOOL_STATES.has(tool.status)) setStatus(agent, 'running', at);
+    if (!beforeInterrupt && !TERMINAL_TOOL_STATES.has(tool.status)) setStatus(agent, 'running', at);
   } else if (at >= tool._lastOutcomeAt) {
     tool.status = event.type === 'tool.error'
       ? (['denied', 'cancelled'].includes(event.status) ? event.status : 'error')
@@ -145,7 +148,7 @@ function updateTool(agent, event, at) {
     tool._lastOutcomeAt = at;
     const reportedDuration = number(event.durationMs);
     tool.durationMs = reportedDuration ?? (tool.startedAt ? Math.max(0, at - time(tool.startedAt)) : null);
-    setStatus(agent, tool.status === 'success' ? 'running' : tool.status === 'cancelled' ? 'idle' : 'error', at);
+    if (!beforeInterrupt) setStatus(agent, tool.status === 'success' ? 'running' : tool.status === 'cancelled' ? 'idle' : 'error', at);
   }
   if (tool.startedAt && tool.endedAt && tool.durationMs === null) {
     tool.durationMs = Math.max(0, time(tool.endedAt) - time(tool.startedAt));
@@ -225,13 +228,16 @@ export function reduceEvents(input, options = {}) {
 
   for (const event of accepted) {
     const at = event.at;
-    if (!sessions.has(event.sessionId)) sessions.set(event.sessionId, sessionRecord(event.sessionId, event, at));
+    if (!sessions.has(event.sessionId)) sessions.set(event.sessionId, sessionRecord(event.sessionId, at));
     const session = sessions.get(event.sessionId);
-    if (text(event.project, 160)) session.project = text(event.project, 160);
-    if (text(event.cwd, 400)) session.cwd = text(event.cwd, 400);
     if (event.type !== 'agent.metadata') session.lastEventAt = iso(Math.max(at, time(session.lastEventAt)));
     const isSessionUsage = event.type === 'usage' && (event.scope === 'session' || !event.agentId);
     const agentId = text(event.agentId, 240) || 'main';
+    // A child may be working in its own directory or a separate worktree.
+    if (agentId === 'main') {
+      if (text(event.project, 160)) session.project = text(event.project, 160);
+      if (text(event.cwd, 400)) session.cwd = text(event.cwd, 400);
+    }
     const agent = isSessionUsage ? null : ensureAgent(session, agentId, event, at, event.type !== 'agent.metadata');
     if (agent) updateIdentity(agent, event);
     const view = eventView(event, isSessionUsage ? null : agentId, at);
@@ -264,6 +270,7 @@ export function reduceEvents(input, options = {}) {
         if (agentId === 'main') { session.endedAt = null; session._endStatus = null; }
         break;
       case 'turn.end':
+        if (event.status === 'cancelled') agent._interruptedAt = at;
         setStatus(agent, event.status === 'error' ? 'error' : 'idle', at);
         agent._modelBoundaryAt = Math.max(agent._modelBoundaryAt, at);
         break;
@@ -330,11 +337,16 @@ export function reduceEvents(input, options = {}) {
       const clean = { ...agent };
       delete clean._tools; delete clean._files; delete clean._lastStatusAt;
       clean.modelActivity = modelActivityOf(agent);
-      delete clean._modelRequests; delete clean._modelBoundaryAt;
+      delete clean._modelRequests; delete clean._modelBoundaryAt; delete clean._interruptedAt;
       clean.toolCalls = tools.length;
       clean.errors = tools.filter(tool => tool.status === 'error' || tool.status === 'denied').length;
       clean.tools = tools.sort((a, b) => (time(b.startedAt) ?? time(b.endedAt)) - (time(a.startedAt) ?? time(a.endedAt)))
-        .slice(0, maxTools).map(({ _lastOutcomeAt, ...tool }) => tool);
+        .slice(0, maxTools).map(({ _lastOutcomeAt, ...tool }) => {
+          if (tool.status === 'running' && tool.startedAt && time(tool.startedAt) <= agent._interruptedAt) {
+            tool.status = 'unknown';
+          }
+          return tool;
+        });
       clean.files = [...agent._files].slice(-200);
       clean.events = agent.events.slice(-maxEvents).reverse();
       return clean;

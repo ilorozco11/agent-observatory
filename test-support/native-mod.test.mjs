@@ -25,10 +25,10 @@ const snapshot = () => ({
   sessions: [session('s1', 'PROJECT ONE'), session('s2', 'PROJECT TWO')],
 });
 
-function makeHost() {
+function makeHost(pluginRoot = '/plugin with spaces') {
   const handlers = [];
   const calls = { register: [], run: [], fetch: [], open: [], close: [], redraw: [], log: [], after: [], every: [] };
-  const config = { now: NOW, sessionId: 's1', root: '/plugin with spaces', port: undefined, data: snapshot(), fetchError: null, runError: null, placement: { isPlaced: true } };
+  const config = { now: NOW, sessionId: 's1', port: undefined, data: snapshot(), fetchError: null, runError: null, placement: { isPlaced: true } };
   const props = {
     Box: ['key', 'flexDirection', 'marginBottom', 'paddingLeft', 'marginTop', 'columnGap', 'padding', 'rowGap', 'borderStyle', 'children'],
     Text: ['bold', 'children', 'dimColor'],
@@ -47,7 +47,7 @@ function makeHost() {
   const $ = {
     command: { register: async value => { calls.register.push(value); } },
     session: { id: async () => config.sessionId },
-    plugin: { root: async () => config.root },
+    plugin: Object.freeze({ root: pluginRoot }),
     env: { get: async key => { assert.equal(key, 'AGENT_OBSERVATORY_PORT'); return config.port; } },
     process: { run: async (argv, init) => {
       calls.run.push({ argv, init });
@@ -65,7 +65,7 @@ function makeHost() {
       every: (ms, fn) => timer(calls.every, ms, fn),
     },
     ui: {
-      resolve: async () => ui,
+      resolve: () => ui,
       open: async value => { calls.open.push(value); return config.placement; },
       close: async value => { calls.close.push(value); },
       invalidate: value => { calls.redraw.push(value); },
@@ -124,6 +124,20 @@ test('session.start only registers immediate commands and preserves the next res
   assert.equal(await host.invoke('session.start', {}, result), result);
   assert.deepEqual(host.calls.register.map(item => [item.name, item.immediate]), [['agents-board', true], ['agents-web', true], ['agents-studio', true], ['agents-office', true]]);
   assert.equal(host.calls.run.length + host.calls.fetch.length + host.calls.after.length + host.calls.every.length, 0);
+});
+
+test('native plugin.root is a string; Windows paths with spaces stay one launch and collector argument', async () => {
+  const root = 'C:\\Program Files\\Studio thử\\plugin';
+  const host = makeHost(root + '\\');
+  await host.invoke('session.start');
+  const { text } = await host.runCommand('agents-studio');
+  assert.match(text, /127\.0\.0\.1:47831\/studio/);
+  assert.deepEqual(host.calls.run[0].argv, ['node', root + '/scripts/start.mjs']);
+  await host.stream({ agentId: 'worker' }, [], {}).next();
+  assert.deepEqual(host.calls.run.slice(1).map(call => call.argv), [
+    ['node', root + '/scripts/collect.mjs', '--normalized'],
+    ['node', root + '/scripts/collect.mjs', '--normalized'],
+  ]);
 });
 
 test('explicit board command starts the local server with argv, scopes data, and supports details', async () => {
