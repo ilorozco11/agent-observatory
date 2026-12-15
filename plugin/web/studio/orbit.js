@@ -1,12 +1,56 @@
 /* An original 2D orbital renderer. Uses a cached star plate and analytic elliptical projections. */
 window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
   const ctx=canvas.getContext('2d'),plate=document.createElement('canvas'),TAU=2*Math.PI;
-  let W=0,H=0,X,Y,R,dpr,hot=live?0:4,clock=0,still=false,oldTick=-1;
+  if(!ctx||!plate.getContext('2d')){
+    canvas.hidden=true;
+    return {entries(){},align(){},resize(){},update(){}};
+  }
+  let W=0,H=0,X,Y,R,projection=.82,spread=1,dpr,hot=live?0:4,clock=0,still=false,oldTick=-1;
   const tracks=[
-    [-58,.36,.85], [35,.48,.95], [-24,.22,.94], [9,.56,1], [-5,.19,.85], [58,.28,.83],
+    [-58,.36,.85], [35,.48,.95], [-24,.22,.94], [9,.56,1], [-5,.11,.85], [58,.28,.83],
     [25,.2,.97], [-36,.39,.99], [77,.4,.75], [-2,.69,.92], [-71,.19,.77]
   ].map(([deg,b,a],i)=>({a,b,theta:deg*Math.PI/180,seed:i*3.3+.075,flip:i%2===0?1:-1}));
   let paths=[],nodes=[],labels=[],dense=false,afterglow=0;
+  let feeds=[],signals=[];
+  // Sample anchor layout only on selection/resize/scroll; never during animation.
+  function anchors(){
+    feeds=[];signals=[];
+    const roster=document.getElementById(live?'roster':'repo-list');
+    if(!roster||!canvas.getBoundingClientRect||document.body.classList.contains('full'))return;
+    const bounds=canvas.getBoundingClientRect(),rail=roster.getBoundingClientRect();
+    if(!bounds.width||rail.right>bounds.left+2)return;
+    const center=rect=>rect.top+rect.height/2-bounds.top;
+    for(const row of roster.children){
+      const box=row.getBoundingClientRect();
+      if(row.tagName==='BUTTON'&&box.height&&box.top+box.height/2>=rail.top&&box.top+box.height/2<=rail.bottom)
+        feeds.push({y:center(box),active:row.getAttribute('aria-pressed')==='true'});
+    }
+    for(const chart of document.getElementById('graphs').children){
+      const box=chart.getBoundingClientRect();
+      if(box.left+2>=bounds.right&&box.height)
+        signals.push({y:center(box),active:chart.classList.contains('active')});
+    }
+  }
+  function align(){anchors();draw(true)}
+  function filament(c,start,end,t,active,color){
+    const [sx,sy]=start,[ex,ey]=end;
+    const dx=ex-sx,dy=ey-sy;
+    const count=active?3:1;
+    for(let i=0;i<count;i++){
+      const offset=i===0?0:i===1?10:-10;
+      c.beginPath();c.moveTo(sx,sy);
+      c.bezierCurveTo(sx+dx*.38,sy+offset,ex-dx*.33,ey+offset,ex,ey);
+      c.lineWidth=active?(i===0?1.5:.8):.65;
+      c.strokeStyle=active?(i===0?'#ffda86':'#fbbb5480'):color;c.stroke();
+      if(!still&&(active||dense)){
+        const f=(t*(active?.72:.33)+Math.abs(sy+ey)*.012+i*.39)%1,h=1-f;
+        const x=sx+dx*(3*h*h*f*.38+3*h*f*f*.67+f*f*f);
+        const y=sy+dy*(3*h*f*f+f*f*f)+3*h*f*offset;
+        if(active)glow(c,x,y,8,'#ffd379',.46);
+        dot(c,x,y,active?1.8:1,active?'#ffe6a8':'#d6dae7',active?.98:.62);
+      }
+    }
+  }
   // Only observed agents get a marker, label and click target. The other
   // paths, stars and trails are a decorative backdrop, never telemetry.
   function entries(items) {
@@ -21,7 +65,9 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
         n.addEventListener('click',()=>choose(i));
         layer.append(n);nodes.push(n);
       }
+      if(live)n.dataset.key=r.key;
       n.textContent=r.label;
+      n.title=r.id;
       n.setAttribute('aria-label','Chọn '+r.id);
     });
     if(W&&H)draw(true);
@@ -31,7 +77,7 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
   function random(seed){return ()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)}
   function point(p,angle){
     const u=p.a*R*Math.cos(angle),v=p.b*R*Math.sin(angle);
-    return [X+u*Math.cos(p.theta)-v*Math.sin(p.theta),Y+(u*Math.sin(p.theta)+v*Math.cos(p.theta))*.82];
+    return [X+(u*Math.cos(p.theta)-v*Math.sin(p.theta))*spread,Y+(u*Math.sin(p.theta)+v*Math.cos(p.theta))*projection];
   }
   function dot(c,x,y,r,color,alpha=1){
     c.globalAlpha=alpha;c.beginPath();c.arc(x,y,r,0,TAU);c.fillStyle=color;c.fill();c.globalAlpha=1;
@@ -45,7 +91,7 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
     c.fillStyle=g;c.globalAlpha=alpha;c.fillRect(-r,-r,r*2,r*2);c.restore();
   }
   function ellipse(c,p,color,width){
-    c.save();c.translate(X,Y);c.scale(1,.82);c.beginPath();c.ellipse(0,0,R*p.a,R*p.b,p.theta,0,TAU);
+    c.save();c.translate(X,Y);c.scale(spread,projection);c.beginPath();c.ellipse(0,0,R*p.a,R*p.b,p.theta,0,TAU);
     c.strokeStyle=color;c.lineWidth=width;c.stroke();c.restore();
   }
   function background(){
@@ -72,18 +118,13 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
     }
     for(let i=0;i<tracks.length;i++){
       const p=tracks[i];
-      ellipse(c,p,'#9da7c034',.95);
-      for(let a=0;a<TAU;a+=.008+rand()*.025){
-        const [x,y]=point(p,a);dot(c,x,y,.23+rand()*.61,colors[i%4],rand()*.75);
+      ellipse(c,p,'#b8bfd34a',.75);
+      for(let a=0;a<TAU;a+=.006+rand()*.019){
+        const [x,y]=point(p,a);dot(c,x,y,.31+rand()*.71,colors[i%4],rand()*.87);
       }
     }
     for(let x of [18,W-18])for(let y of [63,H-66]){
       line(c,x-4,y,x+4,y,'#60636b');line(c,x,y-4,x,y+4,'#60636b')
-    }
-    // Links to the six readouts. These lines indicate categories, not network connections.
-    if(W>480&&!document.body.classList.contains('full'))for(let i=0;i<6;i++){
-      c.beginPath();c.moveTo(X,Y);const y=42+(H-42)*(i+.5)/6;
-      c.bezierCurveTo(W*.76,Y,W*.84,y,W,y);c.strokeStyle=['#ffcc664d','#bec3d434','#bab8f632','#89c6fd30','#ffb08631','#ff78943d'][i];c.stroke();
     }
   }
   function resize(){
@@ -91,9 +132,11 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
     dpr=Math.min(2,devicePixelRatio||1,Math.sqrt(2500000/(W*H)));
     X=W/2;Y=H*.49;
     R=Math.max(1,Math.min(.47*W,(H-84)*.65));
+    spread=Math.max(1,Math.min(1.84,.407*W/R));
+    projection=Math.max(.82,Math.min(1.13,(H-81)/(1.6*R)));
     canvas.width=plate.width=Math.round(W*dpr);
     canvas.height=plate.height=Math.round(H*dpr);
-    ctx.setTransform(dpr,0,0,dpr,0,0);background();draw(true)
+    ctx.setTransform(dpr,0,0,dpr,0,0);background();align()
   }
   function ambience(c,t) {
     // Deterministic on the animation clock; no writes to model or event counts.
@@ -122,15 +165,15 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
     oldTick=tick;const t=still?3:clock*.001;
     ctx.clearRect(0,0,W,H);ctx.drawImage(plate,0,0,W,H);
     const c=ctx,p=paths[hot];
-    if(!live&&!document.body.classList.contains('full')&&innerWidth>720){
-      const y=42+(H-42)*(hot+.5)/11;
-      const curve=()=>{c.beginPath();c.moveTo(0,y);c.bezierCurveTo(W*.28,y,X-W*.24,Y,X,Y);c.stroke()};
-      c.strokeStyle='#ffd58036';c.lineWidth=5;curve();c.lineWidth=1.1;c.strokeStyle='#f9ce7e';curve();
-      const metric=[-1,-1,-1,-1,0,2,-1,1,-1,-1,-1][hot];
-      if(metric>=0&&innerWidth>990){
-        const yy=42+(H-42)*(metric+.5)/6;
-        c.beginPath();c.moveTo(X,Y);c.bezierCurveTo(W*.76,Y,W*.84,yy,W,yy);
-        c.lineWidth=4;c.strokeStyle='#edb46730';c.stroke();c.lineWidth=1.2;c.strokeStyle='#ffda91';c.stroke();
+    if(paths.length){
+      for(const [i,input] of feeds.entries()){
+        filament(c,[0,input.y],[X,Y],t,live?input.active:i===hot,'#97a6cc56');
+      }
+      for(const [index,output] of signals.entries()){
+        const ink=['#ffcc665f','#bec3d44f','#bab8f64a','#89c6fd48','#ffb0864f','#ff78944a'][index];
+        const active=live?output.active:window.Studio?.metrics[index]?.repo===hot||
+          (labels[hot]?.panel==='models'&&(index===2||index===3));
+        filament(c,[X,Y],[W,output.y],t,active,ink||'#b7badb48');
       }
     }
     c.globalCompositeOperation='lighter';
@@ -175,21 +218,23 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
     c.globalCompositeOperation='source-over';
     const visible=[];
     const order=paths.length?[hot,...paths.map((a,i)=>i).filter(i=>i!==hot)]:[];
-    const max=W<440?3:6;
+    const max=W<330?3:W<440?5:7;
     for(const i of order){
       const n=nodes[i],selected=i===hot;
       const [px,py]=spots[i],w=(labels[i].label.length+2)*7.7;
       let x=Math.max(w/2+10,Math.min(W-w/2-10,px)),y=Math.max(63,Math.min(H-74,py+(py<Y?-22:22)));
       const skip=!selected&&(Math.hypot(x-X,y-Y)<R*.24||visible.length>=max||visible.some(v=>Math.abs(x-v.x)<(v.w+w)/2+6&&Math.abs(y-v.y)<32));
+      n.classList.toggle('active',selected);
       if(n.hidden!==skip)n.hidden=skip;
       if(skip)continue;
       if(selected&&Math.abs(y-Y)<33&&Math.abs(x-X)<50)y=Y-42;
-      visible.push({x,y,w});n.classList.toggle('active',selected);n.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-50%)';
+      visible.push({x,y,w});n.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-50%)';
       line(c,px,py,x,y,selected?'#ffde83':'#9398af',.6);
     }
   }
   new ResizeObserver(resize).observe(canvas);resize();
-  return {entries,update(index,ms,reduced,rich=false,flash=0){
+  if(live)document.getElementById('roster')?.addEventListener('scroll',align,{passive:true});
+  return {entries,align,update(index,ms,reduced,rich=false,flash=0){
     const changed=index!==hot||reduced!==still||rich!==dense;
     dense=rich;afterglow=reduced?0:flash;
     hot=index;clock=ms;still=reduced;

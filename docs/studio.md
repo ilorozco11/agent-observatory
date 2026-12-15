@@ -13,18 +13,25 @@ Trong phiên đó, dùng `/agents-studio` rồi mở liên kết của lệnh tr
 
 Muốn quản lý server thủ công: chạy `npm start` trong terminal riêng trước khi dùng các lệnh trên. Khi nâng cấp, dừng bản cũ (Ctrl+C nếu chạy foreground), cập nhật checkout bằng `git pull --ff-only` khi đang ở đúng nhánh, sau đó mở lại Claude Code và server. Nếu server nền cũ vẫn chiếm cổng, chọn một cổng trống cho cả hai terminal, ví dụ `export AGENT_OBSERVATORY_PORT=47832`. Không xóa dữ liệu cũ.
 
-## Ba chế độ
+## Địa chỉ trên máy
 
 | Địa chỉ mặc định | Nguồn |
 |---|---|
 | [Studio](http://127.0.0.1:47831/studio) | Snapshot Claude Code schema v1, tự cập nhật qua SSE cục bộ. Không cần chọn tệp. |
 | [Xem mẫu](http://127.0.0.1:47831/studio?demo=1) | Các agent giả lập có nhãn. Với `npm run demo`, toàn bộ server chạy giả lập cho tới khi dừng và chạy lại bằng `npm start`. |
-| [Demo & JSON](http://127.0.0.1:47831/studio/replay) | Replay Lab chạy độc lập, 11 kho GitHub, 8 tiện ích minh họa, 6 biểu đồ, điều tốc/tua, nhập/xuất [JSON v1](studio-replay.md). Không đặt tệp nhập lên server. |
+
+## Đọc màn hình desktop
+
+- **Studio trực tiếp:** lọc dự án → phiên → agent. Chỉ nhóm khi tên dự án và thư mục làm việc trùng chính xác; nếu thiếu thư mục, bị rút gọn hoặc đã che tên, các phiên vẫn tách riêng. Bấm **Xem … phiên** để xem từng phiên, dải hoạt động để mở nhật ký agent, hoặc **Cần xem** để tìm agent chờ, lỗi và nhiệm vụ có phụ thuộc. Đường sáng nối đến tín hiệu gần nhất của agent đã chọn nếu có trong cửa sổ 5 phút. Các biểu đồ vẫn tổng hợp theo phạm vi lọc.
+- **Agent đang chọn:** trên khung bên trái, thẻ vàng cho biết tên agent, phiên và công cụ gần nhất nếu có. Bấm thẻ hoặc tên dưới quỹ đạo để xem chi tiết. Khi chiều cao không đủ và có nhiều agent, Studio dành chỗ cho danh sách thay vì lặp lại thẻ.
+- **Điều phối:** chỉ hiển thị quan hệ cha → con được ghi nhận. Sơ đồ hiển thị tối đa năm nhánh; mở tiêu đề để chọn bất kỳ agent con nào trong đúng phiên.
+- **Kiểm tra một màn hình:** ở 1280×720, 1366×768, 1440×900 hoặc 1920×1080, mở Studio với thu phóng 100%. Kiểm tra đủ tám bảng, danh sách, bản đồ, sáu biểu đồ và điều khiển mà không cuộn trang. Danh sách dài cuộn bên trong khung. Không có sự kiện thì hiển thị trạng thái chờ, không phát dữ liệu minh họa thay thế.
 
 ## Số liệu và hiệu ứng
 
 - Đầu trang đếm phiên, agent, agent chạy/chờ và tool theo bộ lọc phiên. Chọn một agent trong danh sách hoặc trên quỹ đạo để ghim. Bấm tên dưới bản đồ để xem model, quan hệ, tệp, token và lịch sử tool. Nhấn “Đã ghim” để theo lại agent cập nhật gần nhất. Ô tìm kiếm chỉ lọc danh sách.
 - Quỹ đạo có tối đa 11 vị trí mang nhãn. Agent ngoài bản đồ vẫn chọn được; agent được ghim luôn có vị trí. Ở màn hình nhỏ, một số nhãn ẩn để tránh chồng chữ. Số hạt sáng và chuyển động quỹ đạo chỉ để minh họa; vòng lóe tại agent phản ánh sự kiện trong 6 giây gần nhất. Dày/Nhẹ/Tĩnh không thay đổi dữ liệu. Tôn trọng tùy chọn giảm chuyển động của hệ điều hành.
+- Khi nhận sự kiện mới trong sáu giây gần nhất, dải nhật ký và khung liên quan sáng lên theo agent đang chọn. Vòng ở **Sự kiện** phản hồi hoạt động công cụ trong bộ lọc. Hạt sáng trên nhánh **Điều phối** chỉ xuất hiện khi có sự kiện mở agent con tương ứng. Các cột là số đếm thực tế, không phải âm thanh.
 - Công cụ và danh sách sự kiện quanh bản đồ lấy từ các phiên đã chọn. Các bảng khác theo agent hoặc phiên của agent đó. Context, chi phí ước tính và hạn mức thuộc **phiên**; token agent hiển thị riêng. Không cộng đúp. Chưa có số liệu là `—`.
 - Sáu biểu đồ đếm sự kiện còn trong lịch sử, chia 30 khoảng × 10 giây. Snapshot giới hạn 240 sự kiện/phiên và 120 tool/agent, nên lịch sử gần đây có thể ít hơn tổng đã ghi nhận. Chọn một biểu đồ hoặc tiêu đề bảng để đọc chi tiết tại thời điểm mở.
 - Mất kết nối giữ trạng thái cuối, không tự chạy demo. “Dữ liệu cũ” nghĩa là chưa có hoạt động trong khoảng collector quy định (mặc định 90 giây), không đồng nghĩa lỗi. Heartbeat chỉ xác nhận đường truyền. Xem [thiết kế và phép đo](studio-performance.md).
@@ -36,6 +43,6 @@ Muốn quản lý server thủ công: chạy `npm start` trong terminal riêng t
 3. Chọn Dày rồi Nhẹ hoặc Tĩnh. Kiểm tra số agent không đổi khi không có sự kiện. Dừng màn hình, tạo hoạt động khác, tiếp tục để xem bản mới nhất.
 4. Chỉ URL localhost trên máy cài plugin mới đọc dữ liệu thật. Không mở host công khai, chuyển tiếp cổng hoặc đăng nhật ký lên GitHub để kết nối một Site bên ngoài.
 
-Studio không điều khiển agent và không truy cập transcript trực tiếp. Dùng chuẩn riêng tư của collector hiện tại, xem [README](../README.md). Chế độ trực tiếp không lưu metadata vào localStorage. Replay Lab chỉ lưu tùy chọn và lịch sử chọn kho demo, không lưu tệp nhập. Các liên kết GitHub của Replay Lab chỉ mở nếu người dùng chọn. Inter, DM Mono và Space Grotesk được phục vụ từ thư mục [assets](../plugin/web/studio/assets) với giấy phép OFL đi kèm.
+Studio không điều khiển agent và không truy cập transcript trực tiếp. Dùng chuẩn riêng tư của collector hiện tại, xem [README](../README.md). Chế độ trực tiếp không lưu metadata vào localStorage. Inter, DM Mono và Space Grotesk được phục vụ từ thư mục [assets](../plugin/web/studio/assets) với giấy phép OFL đi kèm.
 
 Kiểm tra bằng `npm run check`, `npm run privacy-check`, `npm test`. Các kiểm thử Node dùng collector và HTTP loopback, DOM/Canvas và host Claude giả lập, không thay thế kiểm tra hiển thị trên trình duyệt hoặc cài plugin thật.

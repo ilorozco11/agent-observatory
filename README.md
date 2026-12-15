@@ -14,9 +14,9 @@ claude --plugin-dir ./plugin
 
 Trong Claude Code gõ **`/agents-studio`**. Mở liên kết lệnh trả về, mặc định [http://127.0.0.1:47831/studio](http://127.0.0.1:47831/studio). Hoặc chạy `npm start` ở terminal riêng trong repo rồi mở Studio. **Server không thay cho plugin:** chỉ phiên đã nạp plugin và ghi vào cùng thư mục cục bộ mới hiện. Không cần nhập JSON, cài npm dependencies, cấp API key hoặc đưa nhật ký lên mạng.
 
-- **Studio trực tiếp:** agent trên quỹ đạo, lọc phiên, ghim agent và xem công cụ, nhiệm vụ, model, token, quan hệ, hạn mức, lỗi. Hiệu ứng Dày/Nhẹ/Tĩnh chỉ đổi phần hình, không thêm hoạt động giả.
-- **[Xem mẫu](http://127.0.0.1:47831/studio?demo=1)** dùng snapshot Claude giả lập; **[Demo & JSON](http://127.0.0.1:47831/studio/replay)** mở riêng bản mô phỏng 11 kho mã, 8 tiện ích và phát lại tệp. Hai chế độ này không điền dữ liệu vào Studio thật.
-- **Nâng cấp:** dừng server 0.2.x trên cổng đang dùng, cập nhật checkout/plugin, mở phiên mới. Không cần xóa nhật ký cũ. Xem [cài đặt và xử lý sự cố](docs/studio.md), [hiệu năng](docs/studio-performance.md) và [định dạng phát lại](docs/studio-replay.md).
+- **Studio trực tiếp:** agent trên quỹ đạo, lọc theo dự án và phiên, mở **Cần xem**, ghim agent và xem công cụ, nhiệm vụ, model, token, quan hệ, hạn mức, lỗi. Hiệu ứng Dày/Nhẹ/Tĩnh chỉ đổi phần hình, không thêm hoạt động giả.
+- **[Xem dữ liệu mẫu](http://127.0.0.1:47831/studio?demo=1)** dùng phiên giả lập có nhãn để kiểm tra giao diện. Studio mặc định chỉ hiển thị phiên cục bộ do plugin ghi nhận.
+- **Nâng cấp:** dừng server 0.2.x trên cổng đang dùng, cập nhật checkout/plugin, mở phiên mới. Không cần xóa nhật ký cũ. Xem [cài đặt và xử lý sự cố](docs/studio.md) và [hiệu năng](docs/studio-performance.md).
 
 **Văn phòng ảo**: mỗi agent là một nhân vật đi giữa bàn làm việc, thư viện, terminal, bảng phối hợp, khu chờ và phòng nghỉ theo hoạt động được ghi nhận. Nó dùng cùng collector với cây agent, timeline, tools, tasks và usage của dashboard. Các HTML đi kèm là **dữ liệu mẫu được gắn nhãn** để xem giao diện.
 

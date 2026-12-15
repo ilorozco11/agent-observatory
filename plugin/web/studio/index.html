@@ -23,17 +23,22 @@
   </header>
   <nav aria-label="Nguồn dữ liệu và chế độ">
     <button id="source" class="mode" title="Tình trạng collector">Đang kết nối</button>
+    <select id="project" aria-label="Lọc theo dự án" title="Chỉ nhóm các phiên có cùng thư mục được ghi nhận"><option value="">Tất cả dự án</option></select>
     <select id="scope" aria-label="Lọc theo phiên"><option value="">Tất cả phiên</option></select>
-    <button id="pause" aria-pressed="false">Ⅱ Tạm dừng</button>
-    <button id="refresh" title="Kết nối lại collector">↻ Kết nối lại</button>
+    <button id="pause" aria-pressed="false">Tạm dừng</button>
+    <button id="refresh" title="Kết nối lại collector">Kết nối lại</button>
     <div class="links">
-      <a id="dashboard" href="/">Tổng quan</a>
-      <a id="office" href="/office">Văn phòng</a>
-      <a id="mode" href="/studio?demo=1">Xem mẫu</a>
-      <a href="/studio/replay">Demo &amp; JSON ↗</a>
+      <a id="mode" href="/studio?demo=1">Xem dữ liệu mẫu</a>
+      <button id="explore" title="Xem và chọn phiên trong phạm vi đang lọc" disabled>Danh sách phiên ↗</button>
     </div>
   </nav>
-  <div id="notice" role="status" hidden></div>
+  <div id="strip">
+    <div id="notice" role="status" hidden></div>
+    <div class="signal-band">
+      <button id="latest" title="Xem sự kiện của agent đang chọn" disabled><span class="log-label">Nhật ký ↗</span><span id="headline" class="clip">Đang chờ dữ liệu</span></button>
+      <button id="inspect" title="Mở danh sách agent chờ bạn, lỗi và nhiệm vụ bị chặn" disabled>Cần xem ↗</button>
+    </div>
+  </div>
   <section class="rack top" aria-label="Hoạt động">
     <article style="--accent:var(--rose)">
       <button class="head" data-panel="calls"><i>⌘</i><b>Công cụ</b><span>Gần đây</span><i>↗</i></button>
@@ -49,13 +54,18 @@
     </article>
     <article style="--accent:var(--mint)">
       <button class="head" data-panel="models"><i>◈</i><b>Model</b><span>Agent</span><i>↗</i></button>
+      <div id="requests" class="ticks" hidden></div>
       <div id="models"></div>
     </article>
   </section>
   <section class="mission" aria-label="Bản đồ agents">
     <div class="register">
-      <div class="rail-title"><b>Agents</b><span id="agentCount"></span></div>
-      <input id="search" placeholder="Tìm agent, dự án…  /" type="search" aria-label="Tìm agent hoặc dự án trong danh sách" autocomplete="off">
+      <div class="rail-title"><b>Phiên &amp; agent</b><span id="agentCount"></span></div>
+      <input id="search" placeholder="Tìm agent, phiên, dự án… /" type="search" aria-label="Tìm agent, phiên hoặc dự án trong danh sách" autocomplete="off">
+      <button id="agent-focus" hidden title="Xem chi tiết agent">
+        <b id="focus-name" class="clip"></b><span id="focus-tool" class="clip"></span>
+        <small id="focus-session" class="clip"></small>
+      </button>
       <div id="roster"></div>
     </div>
     <div id="sky">
@@ -94,6 +104,7 @@
     </article>
     <article style="--accent:var(--rose)">
       <button class="head" data-panel="events"><i>∿</i><b>Sự kiện</b><span>Gần đây</span><i>↗</i></button>
+      <div id="pulse" hidden><span id="pulse-count"></span><div id="activity" class="ticks"></div></div>
       <div id="events"></div>
     </article>
     <article style="--accent:var(--mint)">
@@ -103,6 +114,8 @@
   </section>
   <footer>
     <button id="help">ⓘ Cách đọc</button>
+    <a id="dashboard" href="/">Tổng quan</a>
+    <a id="office" href="/office">Văn phòng</a>
     <span id="meter">Chỉ đọc · Không gửi dữ liệu ra ngoài</span>
     <span id="received">Chưa có snapshot</span>
   </footer>
