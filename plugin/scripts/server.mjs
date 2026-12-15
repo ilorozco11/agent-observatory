@@ -3,21 +3,46 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createStudioStream } from '../lib/studio-stream.mjs';
 import { createEventReader, dataHome, serverPort, prepareHome } from '../lib/storage.mjs';
 import { reduceEvents } from '../lib/model.mjs';
 import { createDemoSnapshot } from '../lib/demo.mjs';
 import { createOfficeDemoFrames } from '../lib/office-demo.mjs';
 
 const WEB = resolve(dirname(fileURLToPath(import.meta.url)), '../web');
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8' };
+export const VERSION = '0.3.0';
+const studioAssets = new Map([
+  ['/studio', 'studio/index.html'], ['/studio/', 'studio/index.html'],
+  ['/studio/replay', 'studio/replay.html'],
+  ...[
+    'style.css', 'live.css', 'orbit.js', 'live.mjs', 'live-model.mjs',
+    'engine.js', 'replay.js', 'assets/mark.svg', 'assets/DMMono_400Regular.ttf',
+    'assets/Inter_400Regular.ttf', 'assets/Inter_700Bold.ttf', 'assets/SpaceGrotesk_700Bold.ttf',
+    'assets/inter-OFL.txt', 'assets/space-grotesk-OFL.txt', 'assets/dm-mono-OFL.txt',
+  ].map(name => ['/studio/' + name, 'studio/' + name]),
+]);
+const MIME = { '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json; charset=utf-8' };
 export function makeServer({ home = dataHome(), port = serverPort(), demo = false, now = () => Date.now() } = {}) {
   const readEvents = createEventReader(home);
   const streams = new Set();
+  let stateCache, reading;
+  async function readLive() {
+    if (!reading) {
+      reading = (async () => {
+        const { events, warnings, revision, unchanged } = await readEvents(stateCache?.revision);
+        if (!unchanged || !stateCache) {
+          stateCache = { revision, value: reduceEvents(events, { now: now(), mode: 'live', warnings }) };
+        }
+        return stateCache.value;
+      })().finally(() => { reading = null; });
+    }
+    return reading;
+  }
   async function snapshot(sample = false) {
     if (sample) return createDemoSnapshot(now());
-    const { events, warnings } = await readEvents();
-    return reduceEvents(events, { now: now(), mode: 'live', warnings });
+    return { ...await readLive(), generatedAt: new Date(now()).toISOString() };
   }
+  const studioStream = createStudioStream(home, readLive);
   const server = createServer(async (req, res) => {
     const host = req.headers.host || '';
     const expectedPort = server.address()?.port || port;
@@ -35,7 +60,7 @@ export function makeServer({ home = dataHome(), port = serverPort(), demo = fals
     try {
       if (url.pathname === '/api/health') {
         res.setHeader('Content-Type', MIME['.json']);
-        res.end(JSON.stringify({ service: 'agent-observatory', version: '0.2.0', mode: demo ? 'demo' : 'live' })); return;
+        res.end(JSON.stringify({ service: 'agent-observatory', version: VERSION, mode: demo ? 'demo' : 'live' })); return;
       }
       if (url.pathname === '/api/state') {
         res.setHeader('Content-Type', MIME['.json']); res.end(JSON.stringify(await snapshot(sample))); return;
@@ -47,6 +72,7 @@ export function makeServer({ home = dataHome(), port = serverPort(), demo = fals
       if (url.pathname === '/api/events') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
         if (req.method === 'HEAD') { res.end(); return; }
+        if (!sample && url.searchParams.get('transport') === 'shared') { studioStream.add(res); return; }
         res.write('retry: 3000\n\n');
         let busy = false;
         const push = async () => {
@@ -67,7 +93,7 @@ export function makeServer({ home = dataHome(), port = serverPort(), demo = fals
         '/office.js': 'office.js', '/office.css': 'office.css', '/office-model.mjs': 'office-model.mjs', '/office-scene.svg': 'office-scene.svg',
         '/office/office.js': 'office.js', '/office/office.css': 'office.css', '/office/office-model.mjs': 'office-model.mjs', '/office/office-scene.svg': 'office-scene.svg',
       };
-      const asset = assets[url.pathname];
+      const asset = studioAssets.get(url.pathname) || assets[url.pathname];
       if (!asset) { res.writeHead(404); res.end('Not found'); return; }
       const file = resolve(WEB, asset);
       res.setHeader('Content-Type', MIME[extname(file)] || 'application/octet-stream');
@@ -78,7 +104,7 @@ export function makeServer({ home = dataHome(), port = serverPort(), demo = fals
       res.end(JSON.stringify({ error: 'Local data unavailable. Check data folder permissions.' }));
     }
   });
-  server.closeStreams = () => { for (const res of streams) res.end(); streams.clear(); };
+  server.closeStreams = () => { studioStream.close(); for (const res of streams) res.end(); streams.clear(); };
   return server;
 }
 
@@ -88,6 +114,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const demo = process.argv.includes('--demo');
   const server = makeServer({ port, demo });
   server.on('error', e => { process.stderr.write(`Agent Observatory: ${e.code === 'EADDRINUSE' ? `port ${port} is in use` : e.message}\n`); process.exitCode = 1; });
-  server.listen(port, '127.0.0.1', () => process.stdout.write(`Agent Observatory: http://127.0.0.1:${port}/${demo ? '?demo=1' : ''}\n${demo ? 'DEMO — sample data only' : 'LIVE — waiting for Claude Code hook events'}\n`));
+  server.listen(port, '127.0.0.1', () => process.stdout.write(`Agent Observatory: http://127.0.0.1:${port}/${demo ? '?demo=1' : ''}\nRoy Agent Studio: http://127.0.0.1:${port}/studio${demo ? '?demo=1' : ''}\n${demo ? 'DEMO — sample data only' : 'LIVE — waiting for Claude Code hook events'}\n`));
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { server.closeStreams(); server.close(); });
 }

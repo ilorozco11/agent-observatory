@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#090a0d">
+  <title>Roy Agent Studio · Claude Code</title>
+  <link rel="icon" href="/studio/assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/studio/style.css">
+  <link rel="stylesheet" href="/studio/live.css">
+  <script src="/studio/orbit.js" defer></script>
+  <script src="/studio/live.mjs" type="module"></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">
+      <img src="/studio/assets/mark.svg" alt="" width="43" height="43">
+      <div><h1>Roy Agent Studio</h1><span class="micro">Claude Code · Local</span></div>
+    </div>
+    <div id="kpis" aria-label="Tổng quan các phiên đã chọn"></div>
+    <div class="system"><time id="utc"></time><span class="micro">UTC / SYSTEM</span></div>
+  </header>
+  <nav aria-label="Nguồn dữ liệu và chế độ">
+    <button id="source" class="mode" title="Tình trạng collector">Đang kết nối</button>
+    <select id="scope" aria-label="Lọc theo phiên"><option value="">Tất cả phiên</option></select>
+    <button id="pause" aria-pressed="false">Ⅱ Tạm dừng</button>
+    <button id="refresh" title="Kết nối lại collector">↻ Kết nối lại</button>
+    <div class="links">
+      <a id="dashboard" href="/">Tổng quan</a>
+      <a id="office" href="/office">Văn phòng</a>
+      <a id="mode" href="/studio?demo=1">Xem mẫu</a>
+      <a href="/studio/replay">Demo &amp; JSON ↗</a>
+    </div>
+  </nav>
+  <div id="notice" role="status" hidden></div>
+  <section class="rack top" aria-label="Hoạt động">
+    <article style="--accent:var(--rose)">
+      <button class="head" data-panel="calls"><i>⌘</i><b>Công cụ</b><span>Gần đây</span><i>↗</i></button>
+      <div id="calls"></div>
+    </article>
+    <article style="--accent:var(--gold)">
+      <button class="head" data-panel="tasks"><i>◫</i><b>Nhiệm vụ</b><span>Phiên</span><i>↗</i></button>
+      <div id="tasks"></div>
+    </article>
+    <article style="--accent:var(--blue)">
+      <button class="head" data-panel="trace"><i>❯_</i><b>Dấu vết</b><span>Agent</span><i>↗</i></button>
+      <div id="trace"></div>
+    </article>
+    <article style="--accent:var(--mint)">
+      <button class="head" data-panel="models"><i>◈</i><b>Model</b><span>Agent</span><i>↗</i></button>
+      <div id="models"></div>
+    </article>
+  </section>
+  <section class="mission" aria-label="Bản đồ agents">
+    <div class="register">
+      <div class="rail-title"><b>Agents</b><span id="agentCount"></span></div>
+      <input id="search" placeholder="Tìm agent, dự án…  /" type="search" aria-label="Tìm agent hoặc dự án trong danh sách" autocomplete="off">
+      <div id="roster"></div>
+    </div>
+    <div id="sky">
+      <div class="orbit-nav">
+        <h2>◎ Orbit</h2>
+        <div class="maptools">
+          <select id="density" aria-label="Mật độ hiệu ứng" title="Mật độ hiệu ứng nền">
+            <option value="dense">Dày</option><option value="light">Nhẹ</option><option value="off">Tĩnh</option>
+          </select>
+          <button id="follow" aria-pressed="true" title="Bật hoặc tắt bám theo agent gần nhất">Tự theo</button>
+          <button id="expand" class="icon" aria-label="Mở rộng bản đồ" title="Mở rộng bản đồ">⛶</button>
+        </div>
+      </div>
+      <canvas id="orbital" aria-hidden="true"></canvas>
+      <div id="node-layer" aria-label="Các agent trên quỹ đạo"></div>
+      <div id="empty" hidden><strong id="empty-title"></strong><p id="empty-body"></p></div>
+      <div class="active-repo">
+        <button id="prev" class="icon" aria-label="Agent trước">‹</button>
+        <button id="current" title="Mở chi tiết agent"><b class="clip">—</b><small class="clip">Chưa có agent</small></button>
+        <button id="next" class="icon" aria-label="Agent sau">›</button>
+      </div>
+    </div>
+    <div class="instruments">
+      <div class="rail-title"><b>Tín hiệu</b><span>5 phút · 10s</span></div>
+      <div id="graphs"></div>
+    </div>
+  </section>
+  <section class="rack bottom" aria-label="Dữ liệu chi tiết">
+    <article style="--accent:var(--violet)">
+      <button class="head" data-panel="tokens"><i>≋</i><b>Token</b><span>Agent</span><i>↗</i></button>
+      <div id="tokens"></div>
+    </article>
+    <article style="--accent:var(--orange)">
+      <button class="head" data-panel="links"><i>⑂</i><b>Điều phối</b><span>Phiên</span><i>↗</i></button>
+      <div id="links"></div>
+    </article>
+    <article style="--accent:var(--rose)">
+      <button class="head" data-panel="events"><i>∿</i><b>Sự kiện</b><span>Gần đây</span><i>↗</i></button>
+      <div id="events"></div>
+    </article>
+    <article style="--accent:var(--mint)">
+      <button class="head" data-panel="limits"><i>▣</i><b>Hạn mức</b><span>Phiên</span><i>↗</i></button>
+      <div id="limits"></div>
+    </article>
+  </section>
+  <footer>
+    <button id="help">ⓘ Cách đọc</button>
+    <span id="meter">Chỉ đọc · Không gửi dữ liệu ra ngoài</span>
+    <span id="received">Chưa có snapshot</span>
+  </footer>
+</main>
+<dialog id="modal" aria-labelledby="modal-title">
+  <div class="modal-top"><h2 id="modal-title"></h2><button id="close" class="icon" aria-label="Đóng">×</button></div>
+  <div class="modal-content" id="content"></div>
+</dialog>
+<noscript>Cần bật JavaScript để theo dõi agent.</noscript>
+</body>
+</html>

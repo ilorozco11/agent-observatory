@@ -28,3 +28,7 @@ coverage/
 backups/
 exports/
 local/
+
+# Optional offline Replay converter
+__pycache__/
+*.pyc

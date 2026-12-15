@@ -290,6 +290,8 @@ $('mission-view-button').addEventListener('click',()=>setView('mission'));$('pix
 if(window.ResizeObserver){const observer=new ResizeObserver(scheduleMissionEdges);observer.observe($('mission-groups'));window.addEventListener('beforeunload',()=>observer.disconnect());}window.addEventListener('resize',scheduleMissionEdges);
 $('timezone-label').textContent=Intl.DateTimeFormat().resolvedOptions().timeZone;$('search-input').value=state.filters.search;
 // The standalone exporter sets its sibling preview link; preserve that offline.
+if(state.static || location.protocol==='file:') $('studio-link').remove();
+else if(state.demo) $('studio-link').href='/studio?demo=1';
 if(!state.static)$('dashboard-link').href=state.demo?'/?demo=1':'/';
 $('theme-button').addEventListener('click',()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'));
 $('pause-button').addEventListener('click',togglePause);$('refresh-button').addEventListener('click',()=>fetchSnapshot().then(connectStream));$('retry-button').addEventListener('click',()=>fetchSnapshot().then(connectStream));

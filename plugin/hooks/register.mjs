@@ -222,6 +222,7 @@ export function register(on) {
     try {
       await state.host.register('agents-board', 'Open the local Agent Observatory pane', '[all|close]');
       await state.host.register('agents-web', 'Start the local dashboard and show its URL', '');
+      await state.host.register('agents-studio', 'Open Roy Agent Studio with local Claude Code data', '');
       await state.host.register('agents-office', 'Open the local realtime agent office', '');
     } catch (error) {
       state.host.log(`Agent Observatory: ${message(error)}`);
@@ -268,6 +269,17 @@ export function register(on) {
       return { text: `Agent Observatory: ${state.baseUrl}\nMở liên kết này trong trình duyệt. Dữ liệu được thu thập cục bộ trên máy đang chạy Claude Code.` };
     } catch (error) {
       return { text: `Chưa khởi động được dashboard: ${message(error)}` };
+    }
+  });
+
+  on('command.run', { command: 'agents-studio' }, async ($, e, next) => {
+    if (!state.host) return next(e);
+    try {
+      await initialize(state);
+      await startServer(state);
+      return { text: `Roy Agent Studio: ${state.baseUrl}/studio\nMở liên kết này trên máy đang chạy Claude Code. Studio tự nhận dữ liệu qua collector cục bộ.` };
+    } catch (error) {
+      return { text: `Chưa khởi động được Studio: ${message(error)}` };
     }
   });
 
