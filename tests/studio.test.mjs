@@ -178,6 +178,15 @@ test('Server entry points supply all local Studio assets, strict origin checks a
   assert.match(live,/addEventListener\('heartbeat'/);
   assert.doesNotMatch(live,/localStorage|sessionStorage|sendBeacon|innerHTML|https?:\/\/(?!www\.w3\.org)/);
   assert.equal((await get('/studio/live-model.mjs')).status,200);
+  const language = await get('/studio/i18n.mjs');
+  assert.equal(language.status,200);
+  assert.match(language.headers.get('content-type'),/javascript/);
+  assert.doesNotMatch(await language.text(),/fetch\(|sendBeacon|innerHTML|https?:\/\//);
+  for (const script of ['replay-i18n.mjs','engine.js','orbit.js']) {
+    const asset = await get('/studio/'+script);
+    assert.equal(asset.status,200);
+    assert.match(asset.headers.get('content-type'),/javascript/);
+  }
   assert.equal((await get('/studio/assets/secrets.env')).status,404);
   assert.equal((await get('/studio',{method:'POST'})).status,405);
   assert.equal((await get('/studio',{headers:{Origin:'https://example.invalid'}})).status,403);

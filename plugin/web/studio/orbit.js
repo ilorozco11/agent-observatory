@@ -116,7 +116,7 @@ window.orbitalMap=function(canvas,layer,choose,{repos=[],live=false}={}){
       }
       n.textContent=r.label;
       n.title=r.id;
-      n.setAttribute('aria-label','Chọn '+r.id);
+      n.setAttribute('aria-label',r.ariaLabel ?? 'Chọn '+r.id);
     });
     // Status tracks live on the cached plate, never rebuilt by an animation tick.
     if(W&&H){

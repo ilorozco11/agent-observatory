@@ -1,8 +1,14 @@
-(() => {
-'use strict';
-const {repos,metrics,stages,pad,time}=Studio;
+import './engine.js';
+import './orbit.js';
+import {createLanguage} from './i18n.mjs';
+import {replayMessages, replayLabels, replayError} from './replay-i18n.mjs';
+
+const language = createLanguage(window,replayMessages);
+const {t:copy, locale} = language;
+const {pad,time} = Studio;
+let {repos,metrics,stages} = replayLabels(Studio,language);
 const $=id=>document.getElementById(id), all=s=>Array.from(document.querySelectorAll(s));
-const num=n=>n.toLocaleString('en-US'), round=n=>n>999999?(n/1e6).toFixed(1)+'M':n>9999?(n/1e3).toFixed(1)+'k':num(n);
+const num=language.format, round=n=>n>999999?(n/1e6).toFixed(1)+'M':n>9999?(n/1e3).toFixed(1)+'k':num(n);
 const glyph={
  skill:'M12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9Z M18 2v5m-2.5-2.5h5',
  book:'M12 6C9 4 6 3 2 4v15c4-1 7 0 10 2 3-2 6-3 10-2V4c-4-1-7 0-10 2v15',
@@ -34,13 +40,14 @@ let place=0,route=0,prompt='Write a friendly reply',msgTimer;
 const modal=$('modal'),content=$('content');
 const recipes=['scan','plan','code','test','route','finish'];
 const skillNames=['pdf-reader','web-testing','design-review','data-analysis','code-writer','spreadsheet','algorithms','security-scan','release-notes','accessibility','qa-audit','prompt-builder'];
-const routes=['Seat Booking','Flight Status','FAQ','Cancellation'];
+const routeLabels = () => [0,1,2,3].map(i => copy('route'+i));
+let routes = routeLabels();
 const places=['Studio Pizza','Basil House','Roma Corner','The Slice','Garden Oven'];
-const intro=['Đây là hộp thư hỗ trợ.','Mình muốn đổi lịch bay ngày mai.','Bạn kiểm tra giúp mình nha.'];
+const intro=()=>[copy('introOne'),copy('introTwo'),copy('introThree')];
 const storageKey='roy.studio.v1';
 function persist(){
   try{localStorage.setItem(storageKey,JSON.stringify({speed,reduced,loop,history,part:dataset===demo?{ms,idx,playing,follow}:null}));}
-  catch{$('disclaimer').textContent='Không lưu được trên trình duyệt này.'}
+  catch{$('disclaimer').textContent=copy('storageFailed')}
 }
 try{
   const x=JSON.parse(localStorage.getItem(storageKey)||'null');
@@ -57,8 +64,9 @@ try{
 }catch{}
 if(reduced)playing=false;
 const orbit=orbitalMap($('orbital'),$('node-layer'),choose,{repos});
-const keyLabels=['Repo','Files','Calls','Tokens','Lines'];
-$('kpis').innerHTML=keyLabels.map((k,i)=>'<button class="kpi" data-act="summary" title="Tổng hợp phiên"><span>'+k+'</span><b id="k'+i+'"></b></button>').join('');
+const kpiKeys=['repoKpi','filesKpi','callsKpi','tokens','linesKpi'];
+const keyLabels=kpiKeys.map(copy);
+$('kpis').innerHTML=keyLabels.map((k,i)=>'<button class="kpi" data-act="summary" title="'+copy('summary')+'"><span>'+k+'</span><b id="k'+i+'"></b></button>').join('');
 $('repo-list').innerHTML=repos.map(r=>'<button class="repo" data-act="repo" data-i="'+r.i+'" title="'+r.id+'"><span class="counter">'+pad(r.i+1)+'</span><span class="clip">'+r.id+'</span><i class="live"></i></button>').join('');
 const rows=all('.repo');
 $('graphs').innerHTML=metrics.map(m=>'<button data-act="chart" data-i="'+m.i+'" style="--accent:'+m.color+'" class="chart" title="'+m.description+'"><span class="line"><span>'+m.name+'</span><span></span></span><span class="graph"></span></button>').join('');
@@ -88,17 +96,17 @@ function followIndex(){
 }
 function playback(){
   $('toggle').innerHTML=icon(playing?'pause':'play');
-  $('toggle').title=playing?'Tạm dừng':'Phát tiếp';
+  $('toggle').title=playing?copy('pause'):copy('play');
   $('toggle').setAttribute('aria-label',$('toggle').title);
   $('speed').value=speed;
-  $('source').textContent=(dataset===demo?'Demo':dataset.source==='demo'?'Tệp demo':'Tệp')+(playing?'':' · Dừng');
+  $('source').textContent=(dataset===demo?'Demo':dataset.source==='demo'?copy('demoFile'):copy('file'))+(playing?'':' · '+copy('stop'));
   $('source').toggleAttribute('data-import',dataset!==demo);
-  $('follow').textContent=follow?'Auto focus':'Đã ghim';
+  $('follow').textContent=follow?copy('autoFocus'):copy('pin');
   $('follow').setAttribute('aria-pressed',follow);
-  $('follow').title=follow?'Ghim kho mã hiện tại':'Theo dõi kho mã đang chạy';
+  $('follow').title=follow?copy('pinRepo'):copy('trackRepo');
   $('seek').max=end;
   document.documentElement.toggleAttribute('data-still',reduced);
-  $('disclaimer').textContent=dataset===demo?'Phiên mô phỏng cục bộ • Không kết nối API': 'Phát lại tệp cục bộ • Các tiện ích dùng dữ liệu mẫu';
+  $('disclaimer').textContent=dataset===demo?copy('demoLocal'): copy('fileLocal');
 }
 function toggle(){
   if(ms>=end&&!playing){ms=0;follow=true}
@@ -138,7 +146,7 @@ function waveform(){
 }
 function paintEvents(){
   const items=seen.slice(-5).reverse();
-  return items.map(e=>'<button data-act="events" title="'+e.repo+'"><span>'+(e.ms/1000).toFixed(1)+'s</span><span class="clip">'+e.repo+'</span><span>'+e.stage+'</span></button>').join('')||'<div class="muted">Chưa có sự kiện.</div>';
+  return items.map(e=>'<button data-act="events" title="'+e.repo+'"><span>'+decimal(e.ms/1000,1)+'s</span><span class="clip">'+e.repo+'</span><span>'+e.stage+'</span></button>').join('')||'<div class="muted">'+copy('noEventYet')+'</div>';
 }
 function tokenCalc(t){
   const bytes=new TextEncoder().encode(t).length;
@@ -147,15 +155,15 @@ function tokenCalc(t){
 function tokenPreview(){
   const chunks=Array.from(prompt).slice(0,38);
   const range=Array.from({length:18},(_,i)=>tokenCalc(Array.from(prompt).slice(0,Math.ceil(Array.from(prompt).length*(i+1)/18)).join('')).count);
-  $('promptPreview').innerHTML='<code class="clip"></code><div class="line"><span>Token ước tính</span><b style="color:var(--violet)">≈ '+num(tokenCalc(prompt).count)+'</b></div><div class="bars">'+range.map(v=>'<i style="height:'+100*v/Math.max(1,...range)+'%"></i>').join('')+'</div><div class="footline">UTF-8 / 4 · không phải BPE</div>';
-  $('promptPreview').querySelector('code').textContent=chunks.join('')||'Chưa có nội dung';
+  $('promptPreview').innerHTML='<code class="clip"></code><div class="line"><span>'+copy('tokenEstimate')+'</span><b style="color:var(--violet)">≈ '+num(tokenCalc(prompt).count)+'</b></div><div class="bars">'+range.map(v=>'<i style="height:'+100*v/Math.max(1,...range)+'%"></i>').join('')+'</div><div class="footline">UTF-8 / 4 · '+copy('notBPE')+'</div>';
+  $('promptPreview').querySelector('code').textContent=chunks.join('')||copy('noText');
 }
 function treeHTML(){
   const p=[[50,13],[23,49],[77,49],[27,87],[73,87]];
-  return '<div class="tree"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">'+p.slice(1).map(([x,y],j)=>'<path d="M50 13L'+x+' '+y+'" stroke="'+(route===j?'#ffa477':'#53505b')+'" vector-effect="non-scaling-stroke"/>').join('')+'</svg>'+p.map(([x,y],j)=>'<'+(!j?'span':'button data-act="route" data-i="'+(j-1)+'"')+' class="'+(!j?'role-label chosen':route===j-1?'chosen':'')+'" style="left:'+x+'%;top:'+y+'%">'+(j?routes[j-1]:'Triage')+'</'+(j?'button':'span')+'>').join('')+'</div><div class="footline clip">Triage / '+routes[route]+'</div>';
+  return '<div class="tree"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">'+p.slice(1).map(([x,y],j)=>'<path d="M50 13L'+x+' '+y+'" stroke="'+(route===j?'#ffa477':'#53505b')+'" vector-effect="non-scaling-stroke"/>').join('')+'</svg>'+p.map(([x,y],j)=>'<'+(!j?'span':'button data-act="route" data-i="'+(j-1)+'"')+' class="'+(!j?'role-label chosen':route===j-1?'chosen':'')+'" style="left:'+x+'%;top:'+y+'%">'+(j?routes[j-1]:copy('triage'))+'</'+(j?'button':'span')+'>').join('')+'</div><div class="footline clip">'+copy('triage')+' / '+routes[route]+'</div>';
 }
 function mapHTML(){
-  return '<div class="map"><svg viewBox="0 0 300 110" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id="streets'+(modal.open?'2':'1')+'" width="66" height="40" patternUnits="userSpaceOnUse" patternTransform="rotate(-19)"><path d="M2 2h61v36H2z" fill="#1c3030" stroke="#354545"/><path d="M18 0v40M0 12h66" stroke="#364846"/></pattern></defs><rect width="300" height="110" fill="url(#streets'+(modal.open?'2':'1')+')"/><path d="M-4 95Q110 47 123 61T261 -7" fill="none" stroke="#435951" stroke-width="4"/><path d="M245 -10Q173 59 222 120" fill="none" stroke="#172332" stroke-width="16"/></svg>'+[[16,71],[28,34],[47,75],[66,25],[86,54]].map(([x,y],i)=>'<button data-act="place" data-i="'+i+'" aria-label="'+places[i]+'" title="'+places[i]+'" class="'+(place===i?'chosen':'')+'" style="left:'+x+'%;top:'+y+'%"><i></i></button>').join('')+'</div><div class="line footline"><span style="color:var(--mint)">'+places[place]+'</span><span>Demo map</span></div>';
+  return '<div class="map"><svg viewBox="0 0 300 110" preserveAspectRatio="none" aria-hidden="true"><defs><pattern id="streets'+(modal.open?'2':'1')+'" width="66" height="40" patternUnits="userSpaceOnUse" patternTransform="rotate(-19)"><path d="M2 2h61v36H2z" fill="#1c3030" stroke="#354545"/><path d="M18 0v40M0 12h66" stroke="#364846"/></pattern></defs><rect width="300" height="110" fill="url(#streets'+(modal.open?'2':'1')+')"/><path d="M-4 95Q110 47 123 61T261 -7" fill="none" stroke="#435951" stroke-width="4"/><path d="M245 -10Q173 59 222 120" fill="none" stroke="#172332" stroke-width="16"/></svg>'+[[16,71],[28,34],[47,75],[66,25],[86,54]].map(([x,y],i)=>'<button data-act="place" data-i="'+i+'" aria-label="'+places[i]+'" title="'+places[i]+'" class="'+(place===i?'chosen':'')+'" style="left:'+x+'%;top:'+y+'%"><i></i></button>').join('')+'</div><div class="line footline"><span style="color:var(--mint)">'+places[place]+'</span><span>' +copy('mapCaption')+'</span></div>';
 }
 let focusWas=-1;
 function update(){
@@ -178,7 +186,7 @@ function update(){
   }
   all('[data-panel]').forEach(panel=>panel.classList.toggle('active',panel.dataset.panel===r.panel));
   const status=['CLONE','READY','COPY','RUN'][idx%4];
-  set('current','<b>'+r.id+'</b><small>'+pad(idx+1)+' / 11 &nbsp;·&nbsp; '+(dataset===demo?status:(cur.at(-1)?.stage||'NO DATA'))+' &nbsp;·&nbsp; '+round(curStats.files)+' files</small>');
+  set('current','<b>'+r.id+'</b><small>'+pad(idx+1)+' / 11 &nbsp;·&nbsp; '+(dataset===demo?status:(cur.at(-1)?.stage||copy('noData')))+' &nbsp;·&nbsp; '+round(curStats.files)+' '+copy('filesCode')+'</small>');
   charts.forEach((b,i)=>{
     const m=metrics[i];
     b.classList.toggle('active',m.repo===idx||(idx===5&&[2,3].includes(i)));
@@ -187,20 +195,22 @@ function update(){
   });
   set('skills',skillList());
   set('recipe','<div class="file clip">'+r.file+'</div>'+stepView(r)+'<div class="rowtags"><span class="tag" style="color:var(--blue)">'+r.label+'</span><span class="tag" style="color:var(--gold)">demo</span></div>');
-  set('codex','<div class="file clip">'+r.id+'</div><div class="line"><span>&gt; stage</span><span>'+(cur.at(-1)?.stage||'—')+'</span></div><div class="line"><span>&gt; files</span><span>'+num(curStats.files)+'</span></div><div class="line"><span>&gt; tokens</span><span>'+num(curStats.tokens)+'</span></div><div class="diff clip">+ '+num(curStats.lines)+' lines &nbsp;·&nbsp; '+num(curStats.errors)+' errors</div>');
-  set('wave',waveform());set('quote','<p>“'+intro[Math.min(2,Math.floor(ms/end*3))]+'”</p><div class="line"><span>vi-VN · bản mẫu</span><span>'+time(ms)+'</span></div>');
+  set('codex','<div class="file clip">'+r.id+'</div><div class="line"><span>&gt; '+copy('stageCode')+'</span><span>'+(cur.at(-1)?.stage||'—')+'</span></div><div class="line"><span>&gt; '+copy('filesCode')+'</span><span>'+num(curStats.files)+'</span></div><div class="line"><span>&gt; tokens</span><span>'+num(curStats.tokens)+'</span></div><div class="diff clip">+ '+num(curStats.lines)+' '+copy('linesCode')+' &nbsp;·&nbsp; '+num(curStats.errors)+' '+copy('errorsCode')+'</div>');
+  set('wave',waveform());set('quote','<p>“'+intro()[Math.min(2,Math.floor(ms/end*3))]+'”</p><div class="line"><span>'+copy('sampleLabel')+'</span><span>'+time(ms)+'</span></div>');
   set('eventRows',paintEvents());$('eventCount').textContent=num(seen.length);
 }
 const statGrid=items=>'<div class="stats">'+items.map(([label,v])=>'<div><small>'+label+'</small><b>'+v+'</b></div>').join('')+'</div>';
-const stats=s=>statGrid(Object.entries(s).map(([key,v])=>[key,num(v)]));
+const names = {tokens:'tokens',lines:'linesKpi',files:'filesKpi',calls:'callsKpi',handoffs:'hopsKpi',errors:'errorsKpi'};
+const stats=s=>statGrid(Object.entries(s).map(([key,v])=>[copy(names[key]),num(v)]));
 const btn=(act,t,i=0,primary=false)=>'<button class="btn'+(primary?' primary':'')+'" data-act="'+act+'" data-i="'+i+'">'+t+'</button>';
 const link=i=>'<a href="'+repos[i].url+'" target="_blank" rel="noopener noreferrer">openai/'+repos[i].id+' ↗</a>';
 const actions=(...list)=>'<div class="actions">'+list.join('')+'</div>';
 const tr=cells=>'<tr>'+cells.map(s=>'<td>'+s+'</td>').join('')+'</tr>';
 const table=(heads,body)=>'<div class="table" tabindex="0"><table><thead><tr>'+heads.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>';
-const clock=n=>(n/1000).toFixed(3)+'s';
-const focusName=()=>dataset===demo?'DEMO':(dataset.source==='demo'?'TỆP DEMO':'TỆP NHẬP');
-const instructions=['Đổi sơ đồ chỗ ngồi và chọn ghế còn trống.','Đối chiếu giờ và trạng thái chuyến bay.','Tìm câu trả lời trong danh mục hướng dẫn.','Kiểm tra quy tắc hủy vé và thông báo điều kiện.'];
+const decimal=(value,digits)=>value.toFixed(digits).replace('.',locale()==='vi-VN'?',':'.');
+const clock=n=>decimal(n/1000,3)+'s';
+const focusName=()=>dataset===demo?'DEMO':(dataset.source==='demo'?copy('demoFileTag'):copy('importTag'));
+const instructions=()=>[copy('seats'),copy('flights'),copy('answers'),copy('cancelFlight')];
 const close=()=>{if(modal.open)modal.close();base=performance.now()};
 function notice(text){$('status').textContent=text;clearTimeout(msgTimer);msgTimer=setTimeout(()=>$('status').textContent='',2800)}
 function show(title,html,focus){
@@ -219,27 +229,27 @@ function run(i){
   if(!event)return;
   close();logSelection(i);follow=false;idx=i;playing=true;
   seek(dataset===demo?Math.ceil(i*end/11):event.ms);
-  notice('Đã ghim '+repos[i].id+' · '+focusName());
+  notice(copy('pin')+' '+repos[i].id+' · '+focusName());
 }
-const runButton=i=>dataset.events.some(e=>e.repo===repos[i].id)?btn('run','Phát từ kho này',i,true):'<small>Không có sự kiện cho kho này.</small>';
+const runButton=i=>dataset.events.some(e=>e.repo===repos[i].id)?btn('run',copy('startHere'),i,true):'<small>'+copy('noRepoEvents')+'</small>';
 function showData(){
-  show('Dữ liệu phiên','<p><strong class="gold">'+focusName()+'</strong> · '+num(dataset.events.length)+' sự kiện · '+clock(end)+'</p>'+
-    '<p>Nhập một bản ghi đã ẩn danh để phát lại. Dữ liệu chỉ nằm trong bộ nhớ tab, không gửi lên máy chủ. Đóng hoặc tải lại trang để bỏ tệp.</p>'+
-    '<label>Chọn JSON v1 (tối đa 2 MiB)<input type="file" id="upload" accept="application/json,.json"></label><div role="alert" id="invalid" class="alert"></div>'+
-    actions(btn('export','Xuất JSON phiên',0,true),btn('sample','Tải mẫu'),btn('demo','Về demo'))+
-    '<h3>Định dạng</h3><pre>{"version":1,"events":[\n  {"ms":0,"repo":"codex","stage":"scan","files":8},\n  {"ms":840,"repo":"codex","stage":"code","tokens":310}\n]}</pre>'+
-    '<small>1–5.000 sự kiện trong 24 giờ. ms bắt đầu ở 0, tăng hoặc bằng nhau. repo dùng đúng tên một trong 11 kho. stage: '+Object.keys(stages).join(', ')+'. Các số cộng thêm: '+Studio.fields.join(', ')+'. model: '+Studio.models.join(', ')+'. Không nhập khóa, nội dung chat hay mã nguồn.</small>');
+  show(copy('sessionData'),'<p><strong class="gold">'+focusName()+'</strong> · '+num(dataset.events.length)+' '+copy('events')+' · '+clock(end)+'</p>'+
+    '<p>'+copy('importInfo')+'</p>'+
+    '<label>'+copy('pickFile')+'<input type="file" id="upload" accept="application/json,.json"></label><div role="alert" id="invalid" class="alert"></div>'+
+    actions(btn('export',copy('export'),0,true),btn('sample',copy('sampleFile')),btn('demo',copy('backDemo')))+
+    '<h3>'+copy('schema')+'</h3><pre>{"version":1,"events":[\n  {"ms":0,"repo":"codex","stage":"scan","files":8},\n  {"ms":840,"repo":"codex","stage":"code","tokens":310}\n]}</pre>'+
+    '<small>'+copy('schemaInfo')+' '+Object.keys(stages).join(', ')+'. '+copy('deltas')+' '+Studio.fields.join(', ')+'. model: '+Studio.models.join(', ')+'. '+copy('noSecrets')+'</small>');
   const input=$('upload');
   input.onchange=async()=>{
     const file=input.files[0];
     if(!file)return;
     try{
-      if(file.size>Studio.limits.bytes)throw Error('Tệp vượt quá 2 MiB.');
+      if(file.size>Studio.limits.bytes)throw Error(copy('tooLarge'));
       const parsed=Studio.parse(await file.text());
       if(!modal.open||!input.isConnected)return;
       dataset=parsed;end=Math.max(1,dataset.events.at(-1).ms);follow=true;playing=false;
-      close();seek(end);notice('Đã nhập '+num(seen.length)+' sự kiện. Bấm phát để xem từ đầu.');
-    }catch(error){if(input.isConnected){$('invalid').textContent=error.message;input.value=''}}
+      close();seek(end);notice(copy('loaded')+' '+num(seen.length)+' '+copy('playTip'));
+    }catch(error){if(input.isConnected){$('invalid').textContent=replayError(error.message,locale());input.value=''}}
   }
 }
 function saveJSON(example=false){
@@ -251,10 +261,10 @@ function saveJSON(example=false){
 }
 function showSearch(){
   const panels=all('.rack .head').map(b=>[b.dataset.act,b.querySelector('b').textContent]);
-  show('Tìm kho mã hoặc công cụ','<input type="search" placeholder="Ví dụ: Python, Codex, token…" id="search" aria-label="Tìm kho mã hoặc công cụ">'+
-    '<small>Chọn một kho để ghim vào quỹ đạo, hoặc mở một công cụ.</small><div class="search-list" id="matches">'+
+  show(copy('searchTitle'),'<input type="search" placeholder="'+copy('example')+'" id="search" aria-label="'+copy('searchTitle')+'">'+
+    '<small>'+copy('searchGuide')+'</small><div class="search-list" id="matches">'+
     repos.map(r=>'<button data-act="repo" aria-pressed="'+(r.i===idx)+'" data-i="'+r.i+'">'+r.id+'<span>'+r.detail+'</span></button>').join('')+
-    panels.map(([p,n])=>'<button data-act="'+p+'">'+n+'<span>Công cụ</span></button>').join('')+'</div><small id="no-results" hidden>Không có kết quả.</small>','search');
+    panels.map(([p,n])=>'<button data-act="'+p+'">'+n+'<span>'+copy('tools')+'</span></button>').join('')+'</div><small id="no-results" hidden>'+copy('noResults')+'</small>','search');
   const list=all('#matches button'),clean=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('đ','d');
   $('search').oninput=e=>{
     list.forEach(b=>b.hidden=!clean(b.textContent).includes(clean(e.target.value.trim())));
@@ -263,16 +273,16 @@ function showSearch(){
   $('search').onkeydown=e=>{if(e.key==='Enter')list.find(b=>!b.hidden)?.click()};
 }
 function showConsole(selected=false){
-  show('Realtime console','<small>'+focusName()+' · Nhật ký đến '+clock(ms)+' · số liệu tăng thêm từng sự kiện.</small>'+
-    '<label>Kho mã<select id="repo-filter"><option value="">Tất cả</option>'+repos.map(r=>'<option value="'+r.id+'">'+r.id+'</option>').join('')+'</select></label>'+
-    '<label>Trạng thái<select id="stage-filter"><option value="">Tất cả</option>'+Object.entries(stages).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+'</select></label>'+
-    '<div id="filtered"></div>'+actions(btn('export','Xuất toàn phiên'),btn('summary','Xem tổng hợp'))+'<small>Chọn thời điểm để tua đến sự kiện tương ứng và ghim kho.</small>');
+  show(copy('consoleTab'),'<small>'+focusName()+' · '+copy('logUntil')+' '+clock(ms)+' · '+copy('deltaInfo')+'</small>'+
+    '<label>'+copy('repoTitle')+'<select id="repo-filter"><option value="">'+copy('all')+'</option>'+repos.map(r=>'<option value="'+r.id+'">'+r.id+'</option>').join('')+'</select></label>'+
+    '<label>'+copy('status')+'<select id="stage-filter"><option value="">'+copy('all')+'</option>'+Object.entries(stages).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join('')+'</select></label>'+
+    '<div id="filtered"></div>'+actions(btn('export',copy('exportAll')),btn('summary',copy('seeSummary')))+'<small>'+copy('jumpInfo')+'</small>');
   const filter=$('repo-filter'), stage=$('stage-filter');if(selected)filter.value=repos[idx].id;
   function view(n=0){
     const items=seen.map((e,k)=>({e,k})).filter(({e})=>(!filter.value||filter.value===e.repo)&&(!stage.value||stage.value===e.stage)).reverse();
-    const draw=()=>$('filtered').innerHTML='<div class="line"><strong>'+num(items.length)+' sự kiện</strong><span>'+(items.length?n+1:0)+'–'+Math.min(n+50,items.length)+'</span></div>'+
-      (items.length?table(['Thời điểm','Kho','Trạng thái','Tokens','Calls','Files','Lines','Hops','Model'],items.slice(n,n+50).map(({e,k})=>tr(['<button class="gold" data-act="jump" data-i="'+k+'">'+clock(e.ms)+'</button>',e.repo,stages[e.stage],e.tokens,e.calls,e.files,e.lines,e.handoffs,e.model])).join('')):'<p>Không có sự kiện phù hợp.</p>')+
-      actions(n?'<button class="btn" id="newer">Mới hơn</button>':'',n+50<items.length?'<button class="btn" id="older">Cũ hơn</button>':'');
+    const draw=()=>$('filtered').innerHTML='<div class="line"><strong>'+num(items.length)+' '+copy('events')+'</strong><span>'+(items.length?n+1:0)+'–'+Math.min(n+50,items.length)+'</span></div>'+
+      (items.length?table([copy('moment'),copy('repoShort'),copy('status'),copy('tokens'),copy('callsKpi'),copy('filesKpi'),copy('linesKpi'),copy('hopsKpi'),'Model'],items.slice(n,n+50).map(({e,k})=>tr(['<button class="gold" data-act="jump" data-i="'+k+'">'+clock(e.ms)+'</button>',e.repo,stages[e.stage],e.tokens,e.calls,e.files,e.lines,e.handoffs,e.model])).join('')):'<p>'+copy('noMatching')+'</p>')+
+      actions(n?'<button class="btn" id="newer">'+copy('newer')+'</button>':'',n+50<items.length?'<button class="btn" id="older">'+copy('older')+'</button>':'');
     draw();if($('newer'))$('newer').onclick=()=>view(n-50);if($('older'))$('older').onclick=()=>view(n+50);
   }
   filter.onchange=stage.onchange=()=>view();view();
@@ -280,10 +290,10 @@ function showConsole(selected=false){
 function chartView(i){
   const m=metrics[i],values=series[i],valid=values.filter(v=>v!==null);
   show(m.name,'<p>'+m.description+' · '+focusName()+'</p>'+
-    statGrid([['Hiện tại',num(valid.at(-1))],['Đỉnh cửa sổ',num(Math.max(...valid))],['Đơn vị',m.unit]])+
-    '<div class="graph">'+graphSVG(values,'modalLine',m.color)+'</div><small>Mỗi điểm cộng dồn 1 giây trước đó, lấy mẫu cách nhau 240 ms. Các biểu đồ dùng thang đo riêng.</small>'+
-    table(['Thời điểm','Giá trị'],valid.reverse().map((v,j)=>tr([clock(ms-j*Studio.step),num(v)])).join(''))+
-    actions(btn('events','Mở nhật ký'),btn('chart','Biểu đồ tiếp →',(i+1)%6)));
+    statGrid([[copy('current'),num(valid.at(-1))],[copy('peak'),num(Math.max(...valid))],[copy('unit'),m.unit]])+
+    '<div class="graph">'+graphSVG(values,'modalLine',m.color)+'</div><small>'+copy('sampleTiming')+'</small>'+
+    table([copy('moment'),copy('value')],valid.reverse().map((v,j)=>tr([clock(ms-j*Studio.step),num(v)])).join(''))+
+    actions(btn('events',copy('openLog')),btn('chart',copy('nextChart'),(i+1)%6)));
 }
 function panel(name,i){
   const r=repos[idx];
@@ -292,48 +302,48 @@ function panel(name,i){
     case 'data':return showData();
     case 'events':return showConsole(!!i);
     case 'chart':return chartView(i);
-    case 'summary':return show('Toàn phiên · '+focusName(),'<p>'+num(seen.length)+' sự kiện đến '+clock(ms)+'. Files là tổng lượt xử lý tệp, không phải số tệp duy nhất.</p>'+stats(totals)+
-      table(['Kho','Sự kiện','Tokens','Lỗi'],repos.map(r=>{
+    case 'summary':return show(copy('fullSession')+' · '+focusName(),'<p>'+num(seen.length)+' '+copy('through')+' '+clock(ms)+'. '+copy('fileCounts')+'</p>'+stats(totals)+
+      table([copy('repoShort'),copy('eventsTitle'),copy('tokens'),copy('errorsKpi')],repos.map(r=>{
         const events=seen.filter(e=>e.repo===r.id),s=Studio.sum(events);
         return tr(['<button class="gold" data-act="inspect" data-i="'+r.i+'">'+r.id+'</button>',events.length,num(s.tokens),s.errors]);
-      }).join(''))+actions(btn('events','Nhật ký'),btn('data','Dữ liệu')));
-    case 'detail':return show(pad(idx+1)+' / '+r.id,'<p>'+r.detail+'</p>'+link(idx)+stats(curStats)+'<small>'+focusName()+' · '+num(cur.length)+' sự kiện của kho đến '+clock(ms)+'</small>'+
-      '<h3>Quy trình minh họa: '+r.task+'</h3>'+stepView(r)+actions(runButton(idx),btn('events','Nhật ký kho',1),btn('search','Đổi kho')));
-    case 'skills':return show('Skills · '+r.label,'<p>Gợi ý minh họa cho “'+r.task+'”. Điểm minh họa theo thứ tự ưu tiên, không phải kết quả đánh giá chất lượng.</p>'+
-      '<label>Kỹ năng mẫu<select id="skill-select">'+skillNames.map((n,k)=>'<option value="'+k+'">'+n+'</option>').join('')+'</select></label><pre id="plan"></pre>'+link(0)+actions(btn('cookbook','Xem quy trình'),btn('detail','Chi tiết kho')));
-    case 'cookbook':return show('Cookbook · '+r.label,'<h3>'+r.task+'</h3><small>Quy trình và đường dẫn minh họa</small><pre>'+r.file+'</pre>'+stepView(r)+link(1)+actions(runButton(idx),btn('detail','Xem kho')));
-    case 'codex':return show('Codex · '+r.label,'<p>Dấu vết sự kiện của '+r.id+' trong phiên '+focusName()+'. Không chạy dòng lệnh.</p>'+stats(curStats)+
-      (cur.length?table(['Gần nhất','Bước','Dòng tăng'],cur.slice(-8).reverse().map(e=>tr([clock(e.ms),stages[e.stage],e.lines])).join('')):'<p>Chưa có sự kiện cho kho này.</p>')+link(2)+actions(btn('events','Nhật ký kho',1),runButton(idx)));
-    case 'whisper':return show('Whisper · Đoạn thoại mẫu','<div class="wave">'+waveform()+'</div><p>Dạng sóng và lời thoại minh họa. Chọn một câu để tua đến đoạn tương ứng trong phiên, không dùng micro hay nhận dạng âm thanh thật.</p>'+
-      '<div class="search-list">'+intro.map((s,k)=>'<button data-act="segment" data-i="'+k+'">'+s+'<span>'+clock(Math.ceil(end*k/3))+'</span></button>').join('')+'</div>'+link(3));
+      }).join(''))+actions(btn('events',copy('log')),btn('data',copy('data'))));
+    case 'detail':return show(pad(idx+1)+' / '+r.id,'<p>'+r.detail+'</p>'+link(idx)+stats(curStats)+'<small>'+focusName()+' · '+num(cur.length)+' '+copy('repoThrough')+' '+clock(ms)+'</small>'+
+      '<h3>'+copy('sampleFlow')+' '+r.task+'</h3>'+stepView(r)+actions(runButton(idx),btn('events',copy('repoLog'),1),btn('search',copy('changeRepo'))));
+    case 'skills':return show('Skills · '+r.label,'<p>'+copy('recommendation')+' “'+r.task+'”. '+copy('scores')+'</p>'+
+      '<label>'+copy('exampleSkill')+'<select id="skill-select">'+skillNames.map((n,k)=>'<option value="'+k+'">'+n+'</option>').join('')+'</select></label><pre id="plan"></pre>'+link(0)+actions(btn('cookbook',copy('workflow')),btn('detail',copy('repoDetails'))));
+    case 'cookbook':return show('Cookbook · '+r.label,'<h3>'+r.task+'</h3><small>'+copy('examplePath')+'</small><pre>'+r.file+'</pre>'+stepView(r)+link(1)+actions(runButton(idx),btn('detail',copy('viewRepo'))));
+    case 'codex':return show('Codex · '+r.label,'<p>'+copy('traceFor')+' '+r.id+' '+copy('inSession')+' '+focusName()+'. '+copy('noCommands')+'</p>'+stats(curStats)+
+      (cur.length?table([copy('latest'),copy('step'),copy('linesAdded')],cur.slice(-8).reverse().map(e=>tr([clock(e.ms),stages[e.stage],e.lines])).join('')):'<p>'+copy('noEventsForRepo')+'</p>')+link(2)+actions(btn('events',copy('repoLog'),1),runButton(idx)));
+    case 'whisper':return show('Whisper · '+copy('speech'),'<div class="wave">'+waveform()+'</div><p>'+copy('speechInfo')+'</p>'+
+      '<div class="search-list">'+intro().map((s,k)=>'<button data-act="segment" data-i="'+k+'">'+s+'<span>'+clock(Math.ceil(end*k/3))+'</span></button>').join('')+'</div>'+link(3));
     case 'token':{
-      show('Token lab','<label>Nhập văn bản thử nghiệm<textarea id="prompt" maxlength="16000"></textarea></label><div id="estimate"></div><label>Đơn giá giả định (USD / triệu token)<input id="rate" type="number" min="0" max="100000" step="0.01" placeholder="Ví dụ: 2.00"></label><output id="cost"></output>'+
-        '<small>Ước lượng thô: số byte UTF-8 chia 4, làm tròn lên. Không phải kết quả BPE hay báo giá. Văn bản không lưu lại khi tải lại trang.</small>'+link(6));
-      const calc=()=>{prompt=$('prompt').value;const t=tokenCalc(prompt);$('estimate').innerHTML=statGrid([['Ký tự',num(Array.from(prompt).length)],['Byte',num(t.bytes)],['Token ước tính','≈ '+num(t.count)]]);
-        const input=$('rate');$('cost').textContent=input.value&&input.validity.valid?'Chi phí ước tính: $'+(t.count*input.value/1e6).toFixed(7):'Nhập đơn giá từ 0 đến 100.000 để ước tính.';tokenPreview()};
+      show('Token lab','<label>'+copy('exampleText')+'<textarea id="prompt" maxlength="16000"></textarea></label><div id="estimate"></div><label>'+copy('rate')+'<input id="rate" type="number" min="0" max="100000" step="0.01" placeholder="'+copy('exampleRate')+'"></label><output id="cost"></output>'+
+        '<small>'+copy('estimateInfo')+'</small>'+link(6));
+      const calc=()=>{prompt=$('prompt').value;const t=tokenCalc(prompt);$('estimate').innerHTML=statGrid([[copy('characters'),num(Array.from(prompt).length)],['Byte',num(t.bytes)],[copy('tokenEstimate'),'≈ '+num(t.count)]]);
+        const input=$('rate');$('cost').textContent=input.value&&input.validity.valid?copy('estimateCost')+decimal(t.count*input.value/1e6,7):copy('rateGuide');tokenPreview()};
       $('prompt').value=prompt;$('prompt').oninput=$('rate').oninput=calc;calc();return;
     }
-    case 'handoff':return show('Agent handoffs','<p>Thử phân công một yêu cầu trong luồng mô phỏng. Chọn tác nhân để đổi hướng chuyển tiếp.</p>'+treeHTML()+'<h3>'+routes[route]+'</h3><p>'+instructions[route]+'</p><small>Chuyển tiếp đã ghi trong phiên: '+num(totals.handoffs)+'. Thao tác mẫu không ghi vào dữ liệu phiên.</small>'+link(8));
-    case 'apps':return show('Apps SDK · Bản đồ mẫu','<p>Chọn một trong 5 điểm giả lập trên bản đồ hoặc trong danh sách.</p>'+mapHTML()+'<div class="search-list">'+places.map((p,k)=>'<button data-act="place" aria-pressed="'+(k===place)+'" data-i="'+k+'">'+p+'<span>Điểm '+pad(k+1)+'</span></button>').join('')+'</div>'+link(10));
+    case 'handoff':return show(copy('handoffTab'),'<p>'+copy('simulate')+'</p>'+treeHTML()+'<h3>'+routes[route]+'</h3><p>'+instructions()[route]+'</p><small>'+copy('sessionRoutes')+' '+num(totals.handoffs)+'. '+copy('routeNote')+'</small>'+link(8));
+    case 'apps':return show('Apps SDK · '+copy('mapCaption'),'<p>'+copy('placeInfo')+'</p>'+mapHTML()+'<div class="search-list">'+places.map((p,k)=>'<button data-act="place" aria-pressed="'+(k===place)+'" data-i="'+k+'">'+p+'<span>'+copy('point')+' '+pad(k+1)+'</span></button>').join('')+'</div>'+link(10));
     case 'settings':{
-      show('Cài đặt','<label class="check"><input type="checkbox" id="motion" '+(reduced?'checked':'')+'>Giảm chuyển động</label><label class="check"><input type="checkbox" id="loop" '+(loop?'checked':'')+'>Lặp lại bản demo</label>'+
-        '<p>Tùy chọn, vị trí xem demo và 20 lần chọn kho gần nhất được lưu trên trình duyệt này nếu khả dụng. Tệp nhập không lưu lại.</p>'+actions(btn('history','Xem lịch sử'),btn('help','Hướng dẫn')));
+      show(copy('settings'),'<label class="check"><input type="checkbox" id="motion" '+(reduced?'checked':'')+'>'+copy('reduce')+'</label><label class="check"><input type="checkbox" id="loop" '+(loop?'checked':'')+'>'+copy('loop')+'</label>'+
+        '<p>'+copy('storageInfo')+'</p>'+actions(btn('history',copy('seeHistory')),btn('help',copy('instructions'))));
       $('motion').onchange=e=>{reduced=e.target.checked;if(reduced)playing=false;update();persist()};
       $('loop').onchange=e=>{loop=e.target.checked;persist()};
       return;
     }
-    case 'history':return show('Lịch sử chọn kho','<small>20 lần chọn kho thủ công gần nhất trong chế độ demo trên thiết bị này. Chọn một mục để phát lại.</small>'+
-      (history.length?'<div class="search-list">'+history.map(h=>'<button data-act="recall" data-i="'+h.idx+'">'+repos[h.idx].id+'<span>'+new Date(h.at).toLocaleString('vi-VN')+'</span></button>').join('')+'</div>'+actions(btn('clear','Xóa lịch sử')):'<p>Chưa có lần chọn nào.</p>')+(dataset!==demo?'<small>Mở một mục sẽ rời khỏi tệp đang xem.</small>':''));
-    case 'help':return show('Cách dùng Roy Agent Studio','<p>Hệ thống phát lại số liệu. DEMO chạy 11 kho trong 24,009 giây. Chọn một quỹ đạo hoặc tên kho để ghim, nhấn tên kho giữa bản đồ để mở chi tiết, chọn “Đã ghim” để theo dõi tự động.</p>'+
-      '<p>Bấm <kbd>/</kbd> để tìm, <kbd>Space</kbd> để phát hoặc dừng khi không ở ô nhập hay nút, <kbd>Esc</kbd> để thoát hộp thoại hoặc bản đồ mở rộng. Kéo thanh thời gian để xem lại từng mốc.</p>'+
-      '<p>Chọn Dữ liệu để đọc tệp JSON cục bộ. KPI, biểu đồ và nhật ký lấy từ các sự kiện đến thời điểm đang xem. Các nhãn CLONE, READY, COPY, RUN và tiện ích minh họa không thực thi lệnh, gọi mô hình hay kết nối GitHub. Liên kết nguồn mở trang GitHub khi bạn chọn.</p>'+
-      actions(btn('data','Dữ liệu'),btn('settings','Cài đặt'),btn('search','Tìm kiếm')));
+    case 'history':return show(copy('repoHistory'),'<small>'+copy('historyInfo')+'</small>'+
+      (history.length?'<div class="search-list">'+history.map(h=>'<button data-act="recall" data-i="'+h.idx+'">'+repos[h.idx].id+'<span>'+new Date(h.at).toLocaleString(locale(),{hourCycle:'h23'})+'</span></button>').join('')+'</div>'+actions(btn('clear',copy('clearHistory'))):'<p>'+copy('noHistory')+'</p>')+(dataset!==demo?'<small>'+copy('leaveFile')+'</small>':''));
+    case 'help':return show(copy('replayGuide'),'<p>'+copy('guideOverview')+'</p>'+
+      '<p>'+copy('press')+' <kbd>/</kbd> '+copy('toSearch')+' <kbd>Space</kbd> '+copy('toPlay')+' <kbd>Esc</kbd> '+copy('toClose')+'</p>'+
+      '<p>'+copy('guideData')+'</p>'+
+      actions(btn('data',copy('data')),btn('settings',copy('settings')),btn('search',copy('search'))));
   }
 }
 function expand(){
   const on=document.body.classList.toggle('full');
   all('main > :not(.mission)').forEach(el=>el.inert=on);
-  $('expand').title=on?'Thu nhỏ bản đồ':'Mở rộng bản đồ';
+  $('expand').title=on?copy('collapse'):copy('expand');
   $('expand').setAttribute('aria-label',$('expand').title);
   $('expand').innerHTML=icon(on?'close':'expand');
   $('expand').focus();orbit.resize();update();
@@ -341,7 +351,7 @@ function expand(){
 function displaySkill(i){
   const choice=$('skill-select');
   choice.value=String(i);
-  const illustrate=()=>$('plan').textContent='Skill: '+skillNames[choice.selectedIndex]+'\nKho: '+repos[idx].id+'\nĐề bài: '+repos[idx].task+'\nYêu cầu: nêu bằng chứng, phạm vi và kết quả.';
+  const illustrate=()=>$('plan').textContent='Skill: '+skillNames[choice.selectedIndex]+'\n'+copy('repoShort')+': '+repos[idx].id+'\n'+copy('request')+' '+repos[idx].task+'\n'+copy('resultGuide');
   choice.onchange=illustrate;illustrate();
 }
 document.addEventListener('click',e=>{
@@ -391,14 +401,34 @@ document.addEventListener('keydown',e=>{
 // This wall clock is independent of the replay's elapsed timeline.
 function wallClock(){
   if(document.hidden)return;
-  $('local-clock').textContent=new Date().toLocaleTimeString('vi-VN',{
+  $('local-clock').textContent=new Date().toLocaleTimeString(locale(),{
     hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'
   });
 }
 document.addEventListener('visibilitychange',()=>{base=performance.now();persist()});
 window.addEventListener('pagehide',persist);
 window.addEventListener('resize',()=>{update()});
+language.bind(document, () => {
+  // Rebuild only the presentation. The playhead, imported data, history,
+  // active repository, settings and user-entered text stay in memory.
+  ({repos,metrics,stages} = replayLabels(Studio,language));
+  routes = routeLabels();
+  orbit.entries(repos);
+  all('.kpi').forEach((button,i) => {
+    button.title = copy('summary');
+    button.querySelector('span').textContent = copy(kpiKeys[i]);
+  });
+  charts.forEach((button,i) => {
+    button.title = metrics[i].description;
+    button.firstChild.firstChild.textContent = metrics[i].name;
+  });
+  $('status').textContent = '';
+  wallClock();
+  tokenPreview();
+  $('tree').innerHTML = treeHTML();
+  $('appPreview').innerHTML = mapHTML();
+  update();
+});
 wallClock();setInterval(wallClock,1000);
 tokenPreview();$('tree').innerHTML=treeHTML();$('appPreview').innerHTML=mapHTML();
 update();requestAnimationFrame(loopFrame);
-})();

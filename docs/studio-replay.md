@@ -2,6 +2,8 @@
 
 [Replay Lab](http://127.0.0.1:47831/studio/replay) plays a built-in simulation or a file you select. It does not discover Claude Code or Codex sessions, connect to an account, or subscribe to a live event stream. For automatic local observations, use [live Studio](studio.md).
 
+Use **VI / EN** to change the interface language without resetting playback or discarding the file you opened. The language preference is shared with Studio in the same browser. Recorded names and data are not translated.
+
 ## Try the sample
 
 1. Start the server with `npm run demo` or `npm start` from the repository root.

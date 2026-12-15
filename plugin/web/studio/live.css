@@ -294,3 +294,10 @@ article>.ticks,.ticks { height:30px; gap:2px; display:flex; align-items:center; 
   #tool-grid + #pulse #pulse-count { width:20px; height:15px; box-shadow:none; margin:0; }
   #tool-grid + #pulse #activity { height:13px; }
 }
+
+#language { flex:none; font:700 .75rem var(--m); padding-inline:6px; color:var(--gold); }
+@media(min-width:991px) and (max-width:1150px) {
+  nav .links { gap:8px; }
+  nav .mode { padding-inline:6px; }
+  #project,#scope { padding-inline:1px; }
+}

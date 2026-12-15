@@ -1,12 +1,12 @@
 // Projection only. Live mode does not load the Replay Lab engine, infer
 // parentage, estimate missing tokens, or join two sessions by agent ID.
 export const series = [
-  ['Gọi tool', '#ffcd77', e => e.type === 'tool.start'],
-  ['Thành công', '#6fd7b4', e => e.type === 'tool.end' && e.status === 'success'],
-  ['Gọi model', '#b4a1ff', e => e.type === 'model.start'],
-  ['Mở agent', '#87befb', e => e.type === 'agent.start'],
-  ['Chờ bạn', '#ffa477', e => e.type === 'waiting'],
-  ['Lỗi / từ chối', '#ff8498', e => e.type.startsWith('tool.') && ['error','denied'].includes(e.status)],
+  ['toolStarts', '#ffcd77', e => e.type === 'tool.start'],
+  ['success', '#6fd7b4', e => e.type === 'tool.end' && e.status === 'success'],
+  ['modelStarts', '#b4a1ff', e => e.type === 'model.start'],
+  ['agentStarts', '#87befb', e => e.type === 'agent.start'],
+  ['waiting', '#ffa477', e => e.type === 'waiting'],
+  ['toolFailures', '#ff8498', e => e.type.startsWith('tool.') && ['error','denied'].includes(e.status)],
 ];
 export const BIN_COUNT = 30;
 export const BIN_MS = 10000;
@@ -16,10 +16,10 @@ export const age = (v, now) => v ? Math.max(0, now - Date.parse(v)) : Infinity;
 // Presentation only. The default time zone belongs to the viewing browser,
 // not the collector, the locale or a hard-coded offset. The formatter applies
 // the offset for each event's own date, including DST transitions.
-export function createStudioClock() {
+export function createStudioClock(locale = 'vi-VN') {
   const options = {hourCycle:'h23', hour:'2-digit', minute:'2-digit', second:'2-digit'};
-  const time = new Intl.DateTimeFormat('vi-VN',options);
-  const detail = new Intl.DateTimeFormat('vi-VN',{...options,day:'2-digit',month:'2-digit',year:'numeric'});
+  const time = new Intl.DateTimeFormat(locale,options);
+  const detail = new Intl.DateTimeFormat(locale,{...options,day:'2-digit',month:'2-digit',year:'numeric'});
   function display(formatter, value) {
     if (typeof value !== 'string' && typeof value !== 'number' && !(value instanceof Date)) return '—';
     const date = new Date(value);

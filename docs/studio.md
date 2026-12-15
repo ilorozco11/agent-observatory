@@ -21,6 +21,10 @@ If you installed the plugin through a marketplace, start a new session with that
 
 To explore without real activity, open the [labeled demo](http://127.0.0.1:47831/studio?demo=1) on a running server. A server launched with `npm run demo` remains in demo mode until you stop it and start a live server.
 
+## Change the language
+
+Use **VI / EN** in the top bar. Vietnamese is the default. The preference applies to Studio, its sample mode, and Replay Lab in this browser. Changing it keeps your current filters and pinned agent. Names and source text stay as recorded. The Studio clock continues to use the browser’s local time zone.
+
 ## Find an agent
 
 1. **Filter by project and session.** Studio groups sessions only when their project names and recorded working directories match. Missing, redacted, or potentially truncated paths keep sessions separate. Choose **Xem … phiên** (view sessions) to compare sessions or narrow the whole view to one.

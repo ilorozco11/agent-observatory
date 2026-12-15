@@ -16,40 +16,44 @@
   <header>
     <div class="brand">
       <img src="/studio/assets/mark.svg" alt="" width="43" height="43">
-      <div><h1>Roy Agent Studio</h1><span class="micro">Claude Code · Local</span></div>
+      <div><h1>Roy Agent Studio</h1><span class="micro" data-i18n="local">Claude Code · Cục bộ</span></div>
     </div>
-    <div id="kpis" aria-label="Tổng quan các phiên đã chọn"></div>
-    <div class="system"><time id="local-clock"></time><span class="micro">Giờ địa phương</span></div>
+    <div id="kpis" aria-label="Tổng quan các phiên đã chọn" data-aria="overview"></div>
+    <div class="system"><time id="local-clock"></time><span class="micro" data-i18n="localTime">Giờ địa phương</span></div>
   </header>
-  <nav aria-label="Nguồn dữ liệu và chế độ">
-    <button id="source" class="mode" title="Tình trạng collector">Đang kết nối</button>
-    <select id="project" aria-label="Lọc theo dự án" title="Chỉ nhóm các phiên có cùng thư mục được ghi nhận"><option value="">Tất cả dự án</option></select>
-    <select id="scope" aria-label="Lọc theo phiên"><option value="">Tất cả phiên</option></select>
-    <button id="pause" aria-pressed="false">Tạm dừng</button>
-    <button id="refresh" title="Kết nối lại collector">Kết nối lại</button>
+  <nav aria-label="Nguồn dữ liệu và chế độ" data-aria="sources">
+    <button id="source" class="mode" title="Tình trạng collector" data-hint="sourceStatus" data-i18n="connecting">Đang kết nối</button>
+    <select id="project" aria-label="Lọc theo dự án" title="Chỉ nhóm các phiên có cùng thư mục được ghi nhận" data-aria="projectFilter" data-hint="projectInfo"><option value="" data-i18n="allProjects">Tất cả dự án</option></select>
+    <select id="scope" aria-label="Lọc theo phiên" data-aria="sessionFilter"><option value="" data-i18n="allSessions">Tất cả phiên</option></select>
+    <button id="pause" aria-pressed="false" data-i18n="pause">Tạm dừng</button>
+    <button id="refresh" title="Kết nối lại collector" data-hint="reconnectInfo" data-i18n="reconnect">Kết nối lại</button>
     <div class="links">
-      <a id="mode" href="/studio?demo=1">Xem dữ liệu mẫu</a>
-      <button id="explore" title="Xem và chọn phiên trong phạm vi đang lọc" disabled>Danh sách phiên ↗</button>
+      <select id="language" aria-label="Ngôn ngữ" title="Ngôn ngữ" data-aria="language" data-hint="language">
+        <option value="vi" lang="vi" title="Tiếng Việt">VI</option>
+        <option value="en" lang="en" title="English">EN</option>
+      </select>
+      <a id="mode" href="/studio?demo=1" data-i18n="seeDemo">Xem dữ liệu mẫu</a>
+      <button id="explore" title="Xem và chọn phiên trong phạm vi đang lọc" disabled data-hint="exploreInfo" data-i18n="browse">Danh sách phiên ↗</button>
     </div>
   </nav>
   <div id="strip">
     <div id="notice" role="status" hidden></div>
     <div class="signal-band">
-      <button id="latest" title="Xem sự kiện của agent đang chọn" disabled><span class="log-label">Nhật ký ↗</span><span id="headline" class="clip">Đang chờ dữ liệu</span></button>
-      <button id="inspect" title="Mở danh sách agent chờ bạn, lỗi và nhiệm vụ bị chặn" disabled>Cần xem ↗</button>
+      <button id="latest" title="Xem sự kiện của agent đang chọn" disabled data-hint="agentEvents"><span class="log-label" data-i18n="logLink">Nhật ký ↗</span><span id="headline" class="clip" data-i18n="pendingData">Đang chờ dữ liệu</span></button>
+      <button id="inspect" title="Mở danh sách agent chờ bạn, lỗi và nhiệm vụ bị chặn" disabled data-hint="inspectInfo" data-i18n="inspectLink">Cần xem ↗</button>
     </div>
   </div>
-  <section class="rack top" aria-label="Hoạt động">
+  <section class="rack top" aria-label="Hoạt động" data-aria="activity">
     <article style="--accent:var(--rose)">
-      <button class="head" data-panel="calls"><i>⌘</i><b>Công cụ</b><span>Gần đây</span><i>↗</i></button>
+      <button class="head" data-panel="calls"><i>⌘</i><b data-i18n="tools">Công cụ</b><span data-i18n="recent">Gần đây</span><i>↗</i></button>
       <div id="calls"></div>
     </article>
     <article style="--accent:var(--gold)">
-      <button class="head" data-panel="tasks"><i>◫</i><b>Nhiệm vụ</b><span>Phiên</span><i>↗</i></button>
+      <button class="head" data-panel="tasks"><i>◫</i><b data-i18n="tasks">Nhiệm vụ</b><span data-i18n="session">Phiên</span><i>↗</i></button>
       <div id="tasks"></div>
     </article>
     <article style="--accent:var(--blue)">
-      <button class="head" data-panel="trace"><i>❯_</i><b>Dấu vết</b><span>Agent</span><i>↗</i></button>
+      <button class="head" data-panel="trace"><i>❯_</i><b data-i18n="trace">Dấu vết</b><span>Agent</span><i>↗</i></button>
       <div id="trace"></div>
     </article>
     <article style="--accent:var(--mint)">
@@ -58,11 +62,11 @@
       <div id="models"></div>
     </article>
   </section>
-  <section class="mission" aria-label="Bản đồ agents">
+  <section class="mission" aria-label="Bản đồ agents" data-aria="agentMap">
     <div class="register">
-      <div class="rail-title"><b>Phiên &amp; agent</b><span id="agentCount"></span></div>
-      <input id="search" placeholder="Tìm agent, phiên, dự án… /" type="search" aria-label="Tìm agent, phiên hoặc dự án trong danh sách" autocomplete="off">
-      <button id="agent-focus" hidden title="Xem chi tiết agent">
+      <div class="rail-title"><b data-i18n="roster">Phiên &amp; agent</b><span id="agentCount"></span></div>
+      <input id="search" placeholder="Tìm agent, phiên, dự án… /" type="search" aria-label="Tìm agent, phiên hoặc dự án trong danh sách" autocomplete="off" data-aria="searchLabel" data-placeholder="searchHint">
+      <button id="agent-focus" hidden title="Xem chi tiết agent" data-hint="focusInfo">
         <b id="focus-name" class="clip"></b><span id="focus-tool" class="clip"></span>
         <small id="focus-session" class="clip"></small>
       </button>
@@ -72,58 +76,58 @@
       <div class="orbit-nav">
         <h2>◎ Orbit</h2>
         <div class="maptools">
-          <select id="density" aria-label="Mật độ hiệu ứng" title="Mật độ hiệu ứng nền">
-            <option value="dense">Dày</option><option value="light">Nhẹ</option><option value="off">Tĩnh</option>
+          <select id="density" aria-label="Mật độ hiệu ứng" title="Mật độ hiệu ứng nền" data-aria="density" data-hint="background">
+            <option value="dense" data-i18n="dense">Dày</option><option value="light" data-i18n="light">Nhẹ</option><option value="off" data-i18n="off">Tĩnh</option>
           </select>
-          <button id="follow" aria-pressed="true" title="Bật hoặc tắt bám theo agent gần nhất">Tự theo</button>
-          <button id="expand" class="icon" aria-label="Mở rộng bản đồ" title="Mở rộng bản đồ">⛶</button>
+          <button id="follow" aria-pressed="true" title="Bật hoặc tắt bám theo agent gần nhất" data-hint="followInfo" data-i18n="follow">Tự theo</button>
+          <button id="expand" class="icon" aria-label="Mở rộng bản đồ" title="Mở rộng bản đồ" data-aria="expand" data-hint="expand">⛶</button>
         </div>
       </div>
       <canvas id="orbital" aria-hidden="true"></canvas>
-      <div id="node-layer" aria-label="Các agent trên quỹ đạo"></div>
+      <div id="node-layer" aria-label="Các agent trên quỹ đạo" data-aria="orbits"></div>
       <div id="empty" hidden><strong id="empty-title"></strong><p id="empty-body"></p></div>
       <div class="active-repo">
-        <button id="prev" class="icon" aria-label="Agent trước">‹</button>
-        <button id="current" title="Mở chi tiết agent"><b class="clip">—</b><small class="clip">Chưa có agent</small></button>
-        <button id="next" class="icon" aria-label="Agent sau">›</button>
+        <button id="prev" class="icon" aria-label="Agent trước" data-aria="previousAgent">‹</button>
+        <button id="current" title="Mở chi tiết agent" data-hint="currentInfo"><b class="clip">—</b><small class="clip" data-i18n="noAgent">Chưa có agent</small></button>
+        <button id="next" class="icon" aria-label="Agent sau" data-aria="nextAgent">›</button>
       </div>
     </div>
     <div class="instruments">
-      <div class="rail-title"><b>Tín hiệu</b><span>5 phút · 10s</span></div>
+      <div class="rail-title"><b data-i18n="signals">Tín hiệu</b><span data-i18n="window">5 phút · 10s</span></div>
       <div id="graphs"></div>
     </div>
   </section>
-  <section class="rack bottom" aria-label="Dữ liệu chi tiết">
+  <section class="rack bottom" aria-label="Dữ liệu chi tiết" data-aria="details">
     <article style="--accent:var(--violet)">
-      <button class="head" data-panel="tokens"><i>≋</i><b>Token</b><span>Agent</span><i>↗</i></button>
+      <button class="head" data-panel="tokens"><i>≋</i><b data-i18n="tokens">Token</b><span>Agent</span><i>↗</i></button>
       <div id="tokens"></div>
     </article>
     <article style="--accent:var(--orange)">
-      <button class="head" data-panel="links"><i>⑂</i><b>Điều phối</b><span>Phiên</span><i>↗</i></button>
+      <button class="head" data-panel="links"><i>⑂</i><b data-i18n="handoffs">Điều phối</b><span data-i18n="session">Phiên</span><i>↗</i></button>
       <div id="links"></div>
     </article>
     <article style="--accent:var(--rose)">
-      <button class="head" data-panel="events" title="Mở nhật ký các phiên trong bộ lọc"><i>∿</i><b>Lượt tool</b><span>Mọi sự kiện</span><i>↗</i></button>
+      <button class="head" data-panel="events" title="Mở nhật ký các phiên trong bộ lọc" data-hint="eventsInfo"><i>∿</i><b data-i18n="runs">Lượt tool</b><span data-i18n="allEvents">Mọi sự kiện</span><i>↗</i></button>
       <div id="outcome-caption" class="clip"></div>
-      <div id="tool-grid" role="group" aria-label="Tối đa 24 lượt tool của agent đang chọn, mới nhất trước"></div>
+      <div id="tool-grid" role="group" aria-label="Tối đa 24 lượt tool của agent đang chọn, mới nhất trước" data-aria="outcomeInfo"></div>
       <div id="pulse" hidden><span id="pulse-count"></span><div id="activity" class="ticks"></div></div>
     </article>
     <article style="--accent:var(--mint)">
-      <button class="head" data-panel="limits"><i>▣</i><b>Hạn mức</b><span>Phiên</span><i>↗</i></button>
+      <button class="head" data-panel="limits"><i>▣</i><b data-i18n="limits">Hạn mức</b><span data-i18n="session">Phiên</span><i>↗</i></button>
       <div id="limits"></div>
     </article>
   </section>
   <footer>
-    <button id="help">ⓘ Cách đọc</button>
-    <a id="dashboard" href="/">Tổng quan</a>
-    <a id="office" href="/office">Văn phòng</a>
-    <span id="meter">Chỉ đọc · Không gửi dữ liệu ra ngoài</span>
-    <span id="received">Chưa có snapshot</span>
+    <button id="help" data-i18n="helpButton">ⓘ Cách đọc</button>
+    <a id="dashboard" href="/" data-i18n="dashboard">Tổng quan</a>
+    <a id="office" href="/office" data-i18n="office">Văn phòng</a>
+    <span id="meter" data-i18n="readOnly">Chỉ đọc · Không gửi dữ liệu ra ngoài</span>
+    <span id="received" data-i18n="noSnapshot">Chưa có snapshot</span>
   </footer>
 </main>
 <svg id="outcome-route" aria-hidden="true" focusable="false"><path id="outcome-trail" pathLength="1"/></svg>
 <dialog id="modal" aria-labelledby="modal-title">
-  <div class="modal-top"><h2 id="modal-title"></h2><button id="close" class="icon" aria-label="Đóng">×</button></div>
+  <div class="modal-top"><h2 id="modal-title"></h2><button id="close" class="icon" aria-label="Đóng" data-aria="close">×</button></div>
   <div class="modal-content" id="content"></div>
 </dialog>
 <noscript>Cần bật JavaScript để theo dõi agent.</noscript>

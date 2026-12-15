@@ -15,7 +15,7 @@ const studioAssets = new Map([
   ['/studio', 'studio/index.html'], ['/studio/', 'studio/index.html'],
   ['/studio/replay', 'studio/replay.html'],
   ...[
-    'style.css', 'live.css', 'orbit.js', 'live.mjs', 'live-model.mjs',
+    'style.css', 'live.css', 'orbit.js', 'live.mjs', 'live-model.mjs', 'i18n.mjs', 'replay-i18n.mjs',
     'engine.js', 'replay.js', 'assets/mark.svg', 'assets/DMMono_400Regular.ttf',
     'assets/Inter_400Regular.ttf', 'assets/Inter_700Bold.ttf', 'assets/SpaceGrotesk_700Bold.ttf',
     'assets/inter-OFL.txt', 'assets/space-grotesk-OFL.txt', 'assets/dm-mono-OFL.txt',

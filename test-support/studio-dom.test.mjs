@@ -56,6 +56,7 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
     cancelAnimationFrame(id){ frames.delete(id); },
     setInterval(){},ResizeObserver: class { observe() {} },Option:NodeStub,
     document:{
+      documentElement:{}, querySelectorAll:()=>[],
       getElementById:id=>nodes[id], createElement:()=>new NodeStub(),createElementNS:()=>new NodeStub(),
       querySelector:text=>panels[text.match(/"(.+)"/)[1]], body:new NodeStub(),hidden:false,
       addEventListener(name,cb){ actions[name]=cb; },
@@ -70,6 +71,8 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   await import('../plugin/web/studio/orbit.js');
   await import('../plugin/web/studio/live.mjs');
   assert.equal(endpoint,'/api/events?transport=shared');
+  assert.equal(document.documentElement.lang,'vi');
+  assert.equal(nodes.language.value,'vi');
   emit(reduceEvents([])); step();
   assert.equal(nodes.empty.hidden,false);
   assert.equal(nodes['node-layer'].children.length,0);
@@ -90,7 +93,8 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
     {type:'tool.start',id:'second',toolId:'r2',toolName:'Read',agentId:'main',sessionId:'s',timestamp:now,summary:'second-file'},
     {type:'tool.error',id:'denied',toolId:'r1',toolName:'Read',agentId:'main',sessionId:'s',timestamp:now,status:'denied'},
   ]);
-  emit(frameWithTools); step();
+  const original = JSON.stringify(frameWithTools);
+  messages.snapshot({data:frameWithTools}); step();
   assert.equal(nodes['tool-grid'].children.length,2);
   const denied = nodes['tool-grid'].children.find(button => button.dataset.state === 'denied');
   assert.equal(denied.textContent,'×');
@@ -104,6 +108,42 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   nodes.content.children[1].onclick();
   assert.equal(nodes['modal-title'].textContent,'Lỗi đã thấy');
   nodes.close.onclick();
+  // Relabel while paused, retaining filter, keyboard position, data and effects.
+  const switchTo = code => { nodes.language.value = code; nodes.language.onchange(); };
+  nodes.pause.onclick();
+  denied.focus(); denied.onfocus();
+  nodes.search.value = '<tag>';
+  const counters = () => nodes.kpis.children.map(node => node.lastElementChild.textContent);
+  const before = counters();
+  switchTo('en');
+  assert.equal(document.documentElement.lang,'en');
+  assert.equal(nodes.pause.textContent,'Resume');
+  assert.equal(nodes.search.value,'<tag>');
+  assert.equal(nodes.current.firstElementChild.textContent,'<tag> test');
+  assert.equal(document.activeElement,denied);
+  assert.equal(denied.tabIndex,0);
+  assert.match(denied['aria-label'],/Denied/);
+  assert.equal(nodes.graphs.children[0].firstElementChild.firstElementChild.textContent,'Tool starts');
+  assert.equal(nodes['node-layer'].firstElementChild['aria-label'].startsWith('Select <tag> test'), true);
+  assert.deepEqual(counters(),before);
+  denied.onclick();
+  assert.equal(nodes['modal-title'].textContent,'Read · Denied');
+  nodes.close.onclick();
+  nodes.inspect.onclick();
+  nodes.content.children[1].onclick();
+  assert.equal(nodes['modal-title'].textContent,'Recorded issues');
+  nodes.close.onclick();
+  nodes.graphs.children[0].onclick();
+  assert.match(nodes.content.firstElementChild.textContent,/2 retained events/);
+  nodes.close.onclick();
+  switchTo('vi');
+  assert.equal(nodes.pause.textContent,'Tiếp tục');
+  assert.equal(nodes.graphs.children[0].firstElementChild.firstElementChild.textContent,'Gọi tool');
+  assert.match(denied['aria-label'],/Từ chối/);
+  assert.equal(flashes,2);
+  assert.equal(JSON.stringify(frameWithTools),original);
+  nodes.search.value = '';
+  nodes.pause.onclick();
   emit(real); step();
   assert.equal(flashes,2);
   const push = (id,type = 'waiting') => {
@@ -142,6 +182,8 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   assert.equal(marker.dataset.glyph,'!');
   assert.equal(marker.dataset.ended,'true','finished tracks dim even when the outcome was an error');
   nodes.pause.onclick();
+  assert.equal(document.documentElement.lang,'vi');
+  assert.equal(nodes.language.value,'vi');
   emit(reduceEvents([])); step();
   assert.equal(nodes['node-layer'].children.length,1);
   assert.equal(frames.size,0);
@@ -165,6 +207,12 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   messages['source-error']({});
   messages.heartbeat({});
   assert.equal(nodes.source.textContent,'Mất kết nối');
+  switchTo('en');
+  assert.equal(nodes.source.textContent,'Disconnected');
+  assert.match(nodes.notice.textContent,/collector could not read the data/);
+  assert.match(nodes.notice.textContent,/Retrying/);
+  assert.equal(nodes.scope.value,'demo-web-session');
+  assert.equal(nodes.density.value,'off');
   assert.equal(nodes['node-layer'].children.length,4);
 });
 
