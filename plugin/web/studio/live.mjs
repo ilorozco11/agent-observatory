@@ -1,4 +1,4 @@
-import { assertSnapshot, liveView, motionState, series, BIN_MS, BIN_COUNT, projectGroups, projectSessions, eventSeries, freshEvents, createStudioClock, taskDependencies, constellationSignals, callChart, callLinks,
+import { assertSnapshot, retainedHistory, reportedCost, liveView, motionState, series, BIN_MS, BIN_COUNT, projectGroups, projectSessions, eventSeries, freshEvents, createStudioClock, taskDependencies, constellationSignals, callChart, callLinks,
   OUTCOME_COLS, ISSUE_LIMIT, toolOutcomes, toolEvidence, outcomeSignal, observedIssues, issueContext } from './live-model.mjs';
 
 import { createLanguage } from './i18n.mjs';
@@ -49,8 +49,12 @@ const tokens = item => [
   [tr('input'), format(item.tokens?.input)], [tr('output'),format(item.tokens?.output)],
   [tr('cacheRead'),format(item.tokens?.cacheRead)], [tr('cacheWrite'),format(item.tokens?.cacheWrite)],
 ];
-const cost = item => item.costIncomplete || !Number.isFinite(item.costUsd) ? '—' :
-  '≈ ' + format(item.costUsd) + ' USD';
+function cost(item) {
+  const {kind,value} = reportedCost(item,locale());
+  if (kind === 'partial') return '— · ' + tr('historyPartial');
+  if (!value) return '—';
+  return (kind === 'estimate' ? '≈ ' : '') + value;
+}
 
 function show(title, ...parts) {
   $('modal-title').textContent = title;
@@ -130,6 +134,125 @@ function explore() {
       tr('cost') + ': ' + cost(s), ...tokens(s).map(pair => pair.join(': '))].join(' · '), () => focusSession(s)]);
   show(tr('sessionSelection'), el('small',tr('scopeInfo')),
     choices(entries,tr('emptyScope')));
+}
+
+// Open on demand, not on each SSE tick. All controls below close over the
+// same filtered frame, never the live selection or a global agent lookup.
+function history() {
+  if (!view) return;
+  const sessions = view.sessions;
+  let selected = view.selected?.session.id;
+  const search = el('input');
+  search.type = 'search';
+  search.placeholder = tr('historySearch');
+  search.setAttribute('aria-label',search.placeholder);
+  search.autocomplete = 'off';
+  const ended = el('input');
+  ended.type = 'checkbox';
+  const toggle = el('label',null,'check');
+  toggle.append(ended,el('span',tr('historyEnded')));
+  const matches = el('small');
+  matches.setAttribute('role','status');
+  const list = el('div',null,'history-list');
+  const side = el('div',null,'history-side');
+  side.append(search,toggle,matches,list);
+  const content = el('div',null,'history-pane');
+  content.tabIndex = 0;
+  content.setAttribute('role','region');
+  content.setAttribute('aria-label',tr('recordedDetails'));
+  const layout = el('div',null,'history-layout');
+  layout.append(side,content);
+  const stamp = [tr('historyScope'), localClock.detail(current.generatedAt),localClock.zone,
+    $('notice').textContent].filter(Boolean).join(' · ');
+  function filter() {
+    const entries = retainedHistory(sessions,search.value,ended.checked);
+    matches.textContent = count('historySessions',entries.length);
+    list.replaceChildren();
+    content.replaceChildren();
+    let active;
+    function choose({session,agents}, button) {
+      active?.setAttribute('aria-pressed','false');
+      active = button;
+      active.setAttribute('aria-pressed','true');
+      selected = session.id;
+      historySession(content,session,agents);
+    }
+    for (const entry of entries) {
+      const {session,agents} = entry;
+      const button = el('button');
+      button.append(el('b',session.project),el('small',session.id),
+        el('small',localClock.detail(session.lastEventAt)),
+        el('span',count('countAgents',agents.length) + ' · ' + cost(session)));
+      button.setAttribute('aria-pressed','false');
+      button.onclick = () => choose(entry,button);
+      list.append(button);
+      if (selected === session.id) choose(entry,button);
+    }
+    if (!entries.length) content.append(el('p',sessions.length ? tr('noResults') : tr('emptyScope')));
+    else if (!active) choose(entries[0],list.firstElementChild);
+    list.scrollTop = 0;
+    active?.scrollIntoView?.({block:'nearest'});
+  }
+  search.oninput = ended.onchange = filter;
+  filter();
+  show(tr('historyTitle'),el('small',stamp,'history-stamp'),layout,
+    el('small',tr('historyGuide') + ' ' + tr('historyLimits'),'history-notes'));
+  list.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({block:'nearest'});
+}
+
+function historyTimes(item) {
+  return el('small',[[tr('historyFirst'),item.startedAt],[tr('historyLast'),item.lastEventAt],
+    [tr('endedAt'),item.endedAt]].map(([name,at]) => name + ': ' + localClock.detail(at)).join(' · '));
+}
+
+function historyUsage(item) {
+  const grid = el('dl',null,'history-usage');
+  for (const [name,value] of tokens(item)) {
+    const column = el('div');
+    column.append(el('dt',name),el('dd',value));
+    grid.append(column);
+  }
+  return grid;
+}
+
+function historySession(content, session, agents) {
+  const price = session.costEstimated === false ? tr('cost') : tr('historyCost');
+  const summary = el('div',null,'history-summary');
+  summary.append(el('b',session.project + ' · ' + status(session.status)),
+    el('strong',price + ': ' + cost(session)));
+  content.replaceChildren(summary,el('small',tr('session') + ' · ' + session.id +
+    (session.model ? ' · ' + tr('historyModel') + ': ' + session.model : '')),
+    historyTimes(session),el('b',tr('historyReported')),historyUsage(session),
+    el('h3',tr('historyObserved') + ' · ' + format(agents.length)));
+  content.scrollTop = 0;
+  const more = el('button',tr('more'),'btn');
+  let index = 0;
+  function append() {
+    const batch = agents.slice(index,index+20);
+    more.remove();
+    for (const agent of batch) {
+      const card = el('div',null,'history-agent');
+      const meta = [tr('historyModel') + ': ' + (agent.model || '—'),
+        tr('toolErrors') + ': ' + format(agent.toolCalls) + ' / ' + format(agent.errors),
+        tr('historyAgentCost') + ': ' + cost(agent)];
+      card.append(el('b',agent.name + ' · ' + status(agent.status)),
+        el('small','ID: ' + agent.id + (agent.parentId ? ' · ' + tr('parent') + ': ' + agent.parentId : '')),
+        historyTimes(agent),el('small',meta.join(' · ')),historyUsage(agent));
+      const log = el('details');
+      log.append(el('summary',count('historyEvents',agent.events.length)));
+      log.ontoggle = () => {
+        if (log.open && log.children.length === 1) log.append(rows(agent.events,undefined,
+          e => [localClock.detail(e.timestamp), e.type + (e.status ? ' · ' + status(e.status) : '')]));
+      };
+      card.append(log);
+      content.append(card);
+    }
+    index += batch.length;
+    if (!agents.length) content.append(el('small',tr('noAgents')));
+    if (index < agents.length) content.append(more);
+  }
+  more.onclick = append;
+  append();
 }
 
 function concerns() {
@@ -485,6 +608,7 @@ function signals() {
   }
   $('headline').textContent = latest ? [clock(latest.timestamp),session.project,agent.name,latest.title].join('  ·  ') : tr('noEvent');
   $('latest').disabled = !latest;
+  $('history').disabled = false;
   $('explore').disabled = !view.sessions.length;
   $('explore').textContent = count('countSessions',view.sessions.length);
   const {agents,tasks} = concerns();
@@ -914,6 +1038,7 @@ $('project').onchange = () => {
 };
 $('search').oninput = () => { roster(); align(); };
 $('explore').onclick = explore;
+$('history').onclick = history;
 $('inspect').onclick = inspect;
 $('latest').onclick = selectedLog;
 $('prev').onclick = () => step(-1);
@@ -922,7 +1047,11 @@ $('current').onclick = $('agent-focus').onclick = detail;
 $('follow').onclick = () => { pinned = pinned ? null : view?.selected?.key; render(); };
 $('density').onchange = animate;
 $('close').onclick = () => modal.close();
-modal.onclose = animate;
+modal.onclose = () => {
+  // Release the history filter's captured frame when the dialog closes.
+  if (!modal.open && $('content').querySelector('.history-layout')) $('content').replaceChildren();
+  animate();
+};
 $('help').onclick = () => show(tr('guide'),
   el('p',tr('intro')),
   el('p',tr('filters')),

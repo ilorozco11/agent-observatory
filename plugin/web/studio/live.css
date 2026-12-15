@@ -301,3 +301,29 @@ article>.ticks,.ticks { height:30px; gap:2px; display:flex; align-items:center; 
   nav .mode { padding-inline:6px; }
   #project,#scope { padding-inline:1px; }
 }
+
+/* Retained history stays inside the existing dialog, not the live map. */
+#history { color:var(--gold); flex:none; white-space:nowrap; }
+#history:enabled:hover { color:white; }
+#modal:has(.history-layout) { width:min(95vw,1100px); }
+#content:has(.history-layout) { gap:12px; padding:14px 18px; }
+.history-layout { display:grid; grid-template-columns:minmax(210px,27%) minmax(0,1fr); gap:16px; height:clamp(280px,90dvh - 192px,700px); }
+.history-side { display:grid; grid-template-rows:auto auto auto minmax(0,1fr); gap:8px; min-height:0; }
+.history-side label { font-size:.85rem; }
+.history-list,.history-pane { overflow:auto; padding:4px; scrollbar-width:thin; }
+.history-list button { display:grid; width:100%; text-align:left; justify-content:stretch;
+  grid-template-columns:minmax(0,1fr); gap:2px; border:1px solid var(--edge); padding:9px; border-radius:5px; margin-bottom:7px; }
+.history-list button[aria-pressed=true] { border-color:var(--gold); background:#292216; color:var(--gold); }
+.history-list button span { font:.8rem var(--m); }
+.history-pane,.history-agent { display:grid; align-content:start; grid-template-columns:minmax(0,1fr); gap:7px; }
+.history-summary { display:flex; justify-content:space-between; gap:6px; flex-wrap:wrap; }
+.history-summary strong { font-size:.92rem; color:var(--mint); }
+.history-pane h3 { margin:7px 0 4px; color:var(--violet); }
+.history-agent { background:#17191f; padding:12px; border:1px solid var(--edge); border-radius:6px; }
+.history-agent summary { color:var(--blue); font-size:.85rem; cursor:pointer; }
+.history-usage { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin:0; background:#0d0e12; border-radius:5px; }
+.history-usage div { padding:7px 10px; }
+.history-usage dt { font-size:.78rem; color:var(--muted); }
+.history-usage dd { margin:0; font:1rem var(--m); }
+#content .history-stamp,#content .history-notes { font-size:.8rem; }
+.history-stamp { max-height:7dvh; overflow:auto; }

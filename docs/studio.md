@@ -40,6 +40,18 @@ Paths are capped at six in Dense mode and four in Light mode. Static mode and re
 
 Open **Nhật ký** (log) to inspect the selected agent's events. A detail dialog holds the values from the moment it opened. Reopen it to see later changes.
 
+## Review agent history and cost
+
+Open **Lịch sử & chi phí** (History & cost) beside the event log. The dialog freezes a copy of the current project and session selection, not the roster search. It shows the snapshot time in the browser’s time zone. Close and reopen it for a newer reading.
+
+1. Select a recent session on the left. Search by project, session ID, agent name, agent ID or last recorded model. **Ended agents only** includes agents that stopped with an error or an unknown outcome. It does not mean they succeeded.
+2. On the right, compare the session estimate and its reported tokens with each agent’s **separate** readings. Filtering agents never changes session totals. Expand an agent’s event count for retained event types, times and recorded outcomes. IDs are scoped to the session. Resuming with the same ID does not produce a separate run in this view.
+3. Read **First seen** as the earliest retained observation, not a guaranteed launch time. **Last event** is not the time the cost was measured. Measurements may lag or miss the final update. A session close can also end a child whose outcome is unknown.
+
+Costs in USD are not invoices. The Claude Code adapter supplies a session estimate, not a per-agent price or a session token total. Agent token observations come from available transcript counters when enabled. The four columns are input, output, cache read and cache write. They are cumulative readings, not changes between snapshots. Do not add session and agent figures together or apply the last model’s price to earlier usage. A reported zero is distinct from missing data (`—`); explicitly incomplete estimates show `— · Partial`.
+
+This is recent history, not a complete archive. The reader scans up to 100 recently modified journal files and at most the last 8 MiB of each. The snapshot includes at most 50 sessions, 240 events per session and per agent, and 120 tool records per agent. An agent’s call count can exceed its visible tool history. History uses the same local snapshot as the map and makes no additional requests.
+
 ## Read the orbit
 
 A mint trail and halo identify **each** visible running agent with fresh data. For example, if a coordinator and four children are all running, all five can glow at once. Pinning one changes its outline, not the others' activity. An ended agent dims and loses its moving trail. An agent that ended with an error keeps its red exclamation mark.

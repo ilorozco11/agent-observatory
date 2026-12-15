@@ -43,6 +43,37 @@ export function assertSnapshot(snapshot, demoRequested = false) {
   return snapshot;
 }
 
+// History is a projection of one already-filtered frame. Keep each agent
+// attached to its exact session, even if another session has the same IDs.
+// Search narrows the rows; it must never change or rebuild a session total.
+export function retainedHistory(sessions, query = '', endedOnly = false) {
+  const term = query.trim().toLowerCase();
+  const matches = value => typeof value === 'string' && value.toLowerCase().includes(term);
+  const result = [];
+  for (const session of sessions) {
+    const includeSession = !term || matches(session.project) || matches(session.id) || matches(session.model);
+    const agents = session.agents.filter(a => (!endedOnly || a.endedAt) &&
+      (includeSession || matches(a.name) || matches(a.id) || matches(a.model)));
+    if (!agents.length && (endedOnly || !includeSession)) continue;
+    agents.sort((a,b) => Date.parse(b.lastEventAt) - Date.parse(a.lastEventAt)
+      || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    result.push({session, agents});
+  }
+  return result;
+}
+
+// Never turn missing/partial pricing into a zero bill, or round a small
+// non-zero model cost to zero. Inputs are the latest snapshot, not deltas.
+export function reportedCost(item, locale) {
+  if (item.costIncomplete) return {kind:'partial', value:null};
+  const usd = item.costUsd;
+  if (!Number.isFinite(usd) || usd < 0) return {kind:'unknown', value:null};
+  const tiny = usd > 0 && usd < 0.000001;
+  const amount = (tiny ? 0.000001 : usd).toLocaleString(locale,{maximumFractionDigits:6});
+  return {kind:item.costEstimated === false ? 'reported' : 'estimate',
+    value:(tiny ? '< ' : '') + amount + ' USD'};
+}
+
 export function eventSeries(events, now) {
   // Retained events only. Count once per event, not once per SSE snapshot.
   const bins = series.map(() => Array(BIN_COUNT).fill(0));
