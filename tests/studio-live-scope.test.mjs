@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { reduceEvents } from '../plugin/lib/model.mjs';
-import { liveView, projectGroups, projectSessions, freshEvents } from '../plugin/web/studio/live-model.mjs';
+import { liveView, projectGroups, projectSessions, freshEvents, taskDependencies, constellationSignals, motionState } from '../plugin/web/studio/live-model.mjs';
 
 const now = Date.UTC(2026, 0, 2, 11);
 const start = (sessionId, cwd) => ({timestamp:now-1000, project:'alpha', sessionId, cwd, type:'session.start'});
@@ -74,6 +74,59 @@ test('Studio never replays bursts on first load, repeated snapshots, time passag
   const next = snapshot();
   assert.deepEqual(freshEvents(first,next).map(e=>[e.sessionId,e.id,e.type]),[['api','same','agent.start']]);
   assert.deepEqual(freshEvents(next,{...snapshot(),now:now+200}),[]);
+});
+
+test('Studio derives outstanding prerequisites from the same session, without guessing missing IDs', () => {
+  const record = (sessionId, id, status, blockedBy = []) => ({
+    type:'task.update', sessionId, timestamp:now, taskRecord:{id, status, blockedBy},
+  });
+  const frame = reduceEvents([
+    record('a','1','completed'), record('a','2','pending'), record('a','3','deleted'),
+    record('a','4','in_progress',['1','2','3','4','5']), record('a','6','completed',['2']),
+    record('b','2','completed'), record('b','5','completed'),
+  ]);
+  const original = JSON.stringify(frame);
+  const session = frame.sessions.find(s => s.id === 'a');
+  const deps = taskDependencies(session);
+  const item = deps.find(t => t.task.id === '4');
+  assert.deepEqual(item.waiting.map(t => t.id),['2']);
+  assert.deepEqual(item.unknown,['3','4','5']);
+  assert.equal(deps.filter(t => t.waiting.length || t.unknown.length).length,1);
+  assert.deepEqual(taskDependencies(),[]);
+  assert.equal(JSON.stringify(frame),original);
+});
+
+test('Constellation coalesces peer activity, follows the last actual handoff, and skips unrelated sessions', () => {
+  const base = [start('a','~/one'), start('b','~/two')];
+  const before = liveView(reduceEvents(base,{now}));
+  const entry = (type,sessionId,agentId,parentId,offset) =>
+    ({type,sessionId,agentId,parentId,timestamp:now-offset});
+  const events = base.concat([
+    entry('agent.start','a','worker','main',30),
+    entry('agent.start','b','worker','main',25),
+    entry('tool.start','a','worker',null,24),
+    entry('agent.end','a','worker',null,23),
+    entry('agent.start','b','other','stranger',20),
+    entry('agent.start','a','stranger','stranger',15),
+    entry('agent.metadata','a','metadata','main',10),
+    entry('usage','b','main',null,9),
+    entry('waiting','a','too-old',null,6100),
+    entry('waiting','a','future',null,-1),
+  ]);
+  const view = liveView(reduceEvents(events,{now}));
+  const fresh = freshEvents(before,view);
+  const bursts = constellationSignals(fresh,view.map);
+  const key = (session,id) => JSON.stringify([session,id]);
+  assert.equal(bursts.size,4);
+  assert.deepEqual(bursts.get(key('a','worker')), {at:now-23,parent:key('a','main'),returning:true});
+  assert.deepEqual(bursts.get(key('b','worker')), {at:now-25,parent:key('b','main'),returning:false});
+  assert.equal(bursts.get(key('b','other')).parent,undefined);
+  assert.equal(bursts.get(key('a','stranger')).parent,undefined);
+  const worker = view.map.find(n => n.key === key('a','worker'));
+  assert.deepEqual([...constellationSignals(fresh,[worker]).values()],[{at:now-23}]);
+  assert.equal(constellationSignals(fresh,[{...worker,stale:true}]).size,0);
+  assert.equal(motionState({selected:view.selected,now}).flash,0);
+  assert.equal(constellationSignals(freshEvents(view,view),view.map).size,0);
 });
 
 test('Studio pins the same orbit after two equally named agents reorder in the same session', () => {

@@ -20,6 +20,8 @@ class NodeStub {
   replaceChildren(...items) { this.children = []; this.append(...items); }
   querySelectorAll() { return this.children; }
   querySelector() { return this; }
+  get parentElement() { return this.parent; }
+  focus() { document.activeElement = this; }
   get firstElementChild() { return this.children[0]; }
   get lastElementChild() { return this.children.at(-1); }
   getContext() { return draw; }
@@ -63,6 +65,8 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
     for (const [id,fn] of [...frames]) if(frames.delete(id)) fn(performance.now());
   }
   const emit = s => messages.snapshot({data:JSON.stringify(s)});
+  let flashes = 0;
+  nodes.headline.animate = () => { flashes++; return {cancel(){}}; };
   await import('../plugin/web/studio/orbit.js');
   await import('../plugin/web/studio/live.mjs');
   assert.equal(endpoint,'/api/events?transport=shared');
@@ -79,6 +83,36 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   const first = nodes.graphs.children[0].lastElementChild.firstElementChild;
   emit(real); step();
   assert.equal(nodes.graphs.children[0].lastElementChild.firstElementChild,first);
+  assert.equal(flashes,1);
+  const push = (id,type = 'waiting') => {
+    emit(reduceEvents([{id,type,sessionId:'s',timestamp:now}]));
+    step();
+  };
+  const marker = nodes['node-layer'].children[0];
+  marker.focus();
+  nodes.pause.onclick();
+  push('paused');
+  nodes.pause.onclick();
+  assert.equal(document.activeElement,marker,'a roster update must not steal map focus');
+  const row = nodes.roster.firstElementChild;
+  row.focus();
+  assert.equal(marker.dataset.state,'waiting');
+  assert.equal(marker.dataset.glyph,'Ⅱ');
+  document.hidden=true; actions.visibilitychange();
+  push('hidden','tool.error');
+  document.hidden=false; actions.visibilitychange();
+  assert.notEqual(nodes.roster.firstElementChild,row);
+  assert.equal(document.activeElement,nodes.roster.firstElementChild,'preserve focus within a rebuilt roster');
+  assert.equal(marker.dataset.state,'error');
+  assert.equal(marker.dataset.glyph,'!');
+  nodes.refresh.onclick();
+  push('reconnected');
+  messages['source-error']({});
+  push('recovered');
+  assert.equal(flashes,1,'no buffered or recovery effects');
+  push('new','turn.start');
+  assert.equal(flashes,2,'subsequent new event is live');
+  assert.equal(marker.dataset.state,'running');
   nodes.pause.onclick();
   emit(reduceEvents([])); step();
   assert.equal(nodes['node-layer'].children.length,1);

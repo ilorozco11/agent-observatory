@@ -152,10 +152,52 @@ export function liveView(snapshot, sessionId = '', pinned = null, now = Date.par
   };
 }
 
+// blockedBy records are additive. Keep the source untouched, resolving only
+// explicitly completed prerequisites in THIS session. Missing is not done.
+export function taskDependencies(session) {
+  const tasks = session?.tasks ?? [];
+  const byId = new Map(tasks.map(task => [task.id,task]));
+  return tasks.map(task => {
+    const waiting = [], unknown = [];
+    if (task.status !== 'completed') {
+      for (const id of task.blockedBy) {
+        const dependency = byId.get(id);
+        if (!dependency || dependency === task || dependency.status === 'deleted') unknown.push(id);
+        else if (dependency.status !== 'completed') waiting.push(dependency);
+      }
+    }
+    return {task, waiting, unknown};
+  });
+}
+
+// One burst per visible identity, not per tool. An unrelated session can
+// reuse every agent ID; neither parent links nor bursts may cross sessions.
+export function constellationSignals(events, map) {
+  const visible = new Map(map.map(item => [item.key,item]));
+  const bursts = new Map();
+  for (const e of events) {
+    if (!e.agentId || e.type === 'agent.metadata' || e.type === 'usage') continue;
+    const key = JSON.stringify([e.sessionId,e.agentId]);
+    const item = visible.get(key);
+    if (!item || item.stale) continue;
+    // freshEvents is newest first. Keep the latest lifecycle even if tool
+    // activity followed it within this one collector frame.
+    if (!bursts.has(key)) bursts.set(key,{at:e.at});
+    const burst = bursts.get(key);
+    if (burst.parent || !item.agent.parentId || !['agent.start','agent.end'].includes(e.type)) continue;
+    const parent = JSON.stringify([e.sessionId,item.agent.parentId]);
+    if (parent === key || !visible.has(parent)) continue;
+    burst.parent = parent;
+    burst.returning = e.type === 'agent.end';
+  }
+  return bursts;
+}
+
 export function motionState({ density, reduced, hidden, paused, disconnected, selected, now }) {
   const rich = density === 'dense';
   const moving = Boolean(selected && density !== 'off' && !reduced && !hidden && !paused && !disconnected);
-  const flash = moving && !selected.stale ? Math.max(0, 1 - age(selected.agent.lastEventAt, now) / 6000) : 0;
+  const elapsed = now - Date.parse(selected?.agent.lastEventAt);
+  const flash = moving && !selected.stale && elapsed >= 0 ? Math.max(0, 1 - elapsed / 6000) : 0;
   return { moving, rich, flash };
 }
 

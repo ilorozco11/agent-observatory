@@ -39,6 +39,11 @@ article .emphasis { color:var(--accent); font:700 1.12rem/1.45 var(--s); margin-
 #density { font:.75rem var(--s); min-height:28px; }
 #expand { font-size:1.25rem; }
 #node-layer button { max-width:90%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#node-layer button::before { content:attr(data-glyph); color:var(--muted); min-width:9px; font:700 11px/1 system-ui; }
+/* Force text presentation and plain pause bars on desktops without symbol fonts. */
+#node-layer button[data-state="running"]::before { color:var(--mint); font-variant-emoji:text; }
+#node-layer button[data-state="waiting"]::before { color:var(--orange); content:"II"; }
+#node-layer button[data-state="error"]::before { color:var(--rose); }
 #empty { position:absolute; top:49%; left:50%; width:min(375px,92%); padding:20px; background:#101116e8; border:1px solid #96764e; transform:translate(-50%,-50%); text-align:center; border-radius:8px; }
 #empty strong { color:var(--gold); }
 #empty p { margin-top:7px; font-size:.94rem; }
