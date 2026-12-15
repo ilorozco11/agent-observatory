@@ -42,14 +42,15 @@ for (const groups of Object.values(hooks.hooks)) for (const group of groups) for
   assert.equal(hook.command, 'node "${CLAUDE_PLUGIN_ROOT}/scripts/collect.mjs"');
   assert.ok(hook.timeout > 0 && hook.timeout <= 5);
 }
-for (const name of ['index.html', 'office.html']) {
+for (const name of ['index.html', 'office.html', 'studio/index.html', 'studio/replay.html']) {
   const html = await readFile(resolve(root, 'plugin/web', name), 'utf8');
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
   assert.equal(new Set(ids).size, ids.length, `${name}: duplicate HTML id`);
   for (const match of html.matchAll(/\bfor="([^"]+)"/g)) assert.ok(ids.includes(match[1]), `${name}: missing label target ${match[1]}`);
-  for (const match of html.matchAll(/(?:src|href)="\.\/([^"#]+)"/g)) await access(resolve(root, 'plugin/web', match[1]));
+  const assetRoot = dirname(resolve(root, 'plugin/web', name));
+  for (const match of html.matchAll(/(?:src|href)="\.\/([^"#]+)"/g)) await access(resolve(assetRoot, match[1]));
 }
-for (const name of ['app.js', 'office.js']) {
+for (const name of ['app.js', 'office.js', 'studio/live.mjs', 'studio/live-model.mjs', 'studio/orbit.js']) {
   const app = await readFile(resolve(root, 'plugin/web', name), 'utf8');
   assert.doesNotMatch(app, /\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval)\b/, `${name}: dynamic HTML or code sink needs review`);
 }

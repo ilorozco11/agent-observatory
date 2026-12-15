@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090a0d">
+<title>Roy Agent Studio · Replay Lab</title>
+<link rel="icon" href="./assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./style.css">
+<script defer src="./engine.js"></script>
+<script defer src="./orbit.js"></script>
+<script defer src="./replay.js"></script>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand">
+    <img src="./assets/mark.svg" alt="" width="43" height="43">
+    <div><h1>Roy Agent Studio</h1><span class="micro">Replay Lab</span></div>
+  </div>
+  <div id="kpis"></div>
+  <div class="system"><time id="utc"></time><span class="micro">UTC / SYSTEM</span></div>
+</header>
+<nav aria-label="Điều khiển phiên">
+  <button id="source" data-act="data" class="mode"></button>
+  <div class="playbar">
+    <button id="toggle" class="icon" data-act="toggle" title="Tạm dừng"></button>
+    <button class="icon" data-act="replay" title="Phát lại từ đầu" aria-label="Phát lại từ đầu" data-icon="replay"></button>
+    <select id="speed" aria-label="Tốc độ phát"><option value=".5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+    <input type="range" id="seek" min="0" step="1" aria-label="Thời điểm trong phiên">
+    <span id="elapsed"></span>
+  </div>
+  <div class="tools"><a class="to-live" href="/studio" title="Mở Studio cục bộ">Claude Code</a>
+    <button data-act="search" title="Tìm kho mã và công cụ (/)" aria-label="Tìm kho mã và công cụ"><i data-icon="search"></i><span>Tìm kiếm</span><kbd>/</kbd></button>
+    <button data-act="data" title="Dữ liệu phiên" aria-label="Nhập hoặc xuất dữ liệu"><i data-icon="data"></i><span>Dữ liệu</span></button>
+    <button class="icon" data-act="settings" title="Cài đặt" aria-label="Cài đặt" data-icon="settings"></button>
+  </div>
+</nav>
+<section class="rack top" aria-label="Công cụ phát triển">
+  <article data-panel="skills" style="--accent:var(--rose)">
+    <button class="head" data-act="skills"><i data-icon="skill"></i><b>Skills</b><span>Catalog</span><i data-icon="open"></i></button>
+    <div id="skills"></div>
+  </article>
+  <article data-panel="cookbook" style="--accent:var(--gold)">
+    <button class="head" data-act="cookbook"><i data-icon="book"></i><b>Cookbook</b><span>Recipe</span><i data-icon="open"></i></button>
+    <div id="recipe"></div>
+  </article>
+  <article data-panel="codex" style="--accent:var(--blue)">
+    <button class="head" data-act="codex"><i data-icon="code"></i><b>Codex</b><span>Trace</span><i data-icon="open"></i></button>
+    <div id="codex"></div>
+  </article>
+  <article data-panel="whisper" style="--accent:var(--gold)">
+    <button class="head" data-act="whisper"><i data-icon="mic"></i><b>Whisper</b><span>Sample</span><i data-icon="open"></i></button>
+    <div class="wave" id="wave"></div>
+    <div class="quote" id="quote"></div>
+  </article>
+</section>
+<section class="mission" aria-label="Bản đồ kho mã">
+  <div class="register">
+    <div class="rail-title"><b>Repo register</b><button data-act="search" aria-label="Chọn kho mã" class="icon" data-icon="search"></button></div>
+    <div id="repo-list"></div>
+  </div>
+  <div id="sky">
+    <div class="orbit-nav">
+      <h2><i data-icon="orbit"></i> Orbit map</h2>
+      <div class="maptools">
+        <button id="follow" data-act="follow" title="Theo dõi kho mã đang chạy"></button>
+        <button data-act="focus" id="expand" class="icon" title="Mở rộng bản đồ" aria-label="Mở rộng bản đồ" data-icon="expand"></button>
+      </div>
+    </div>
+    <canvas id="orbital" aria-hidden="true"></canvas>
+    <div id="node-layer" aria-label="Chọn quỹ đạo"></div>
+    <div class="active-repo">
+      <button class="icon" data-act="previous" aria-label="Kho trước" data-icon="prev"></button>
+      <button id="current" data-act="detail" title="Chi tiết kho"></button>
+      <button class="icon" data-act="next" aria-label="Kho sau" data-icon="next"></button>
+    </div>
+  </div>
+  <div class="instruments">
+    <div class="rail-title"><b>Telemetry</b><span>1s window</span></div>
+    <div id="graphs"></div>
+  </div>
+</section>
+<section class="rack bottom" aria-label="Công cụ kiểm tra">
+  <article data-panel="token" style="--accent:var(--violet)">
+    <button class="head" data-act="token"><i data-icon="tokens"></i><b>Token lab</b><span>Estimate</span><i data-icon="open"></i></button>
+    <div id="promptPreview"></div>
+  </article>
+  <article data-panel="handoff" style="--accent:var(--orange)">
+    <button class="head" data-act="handoff"><i data-icon="agents"></i><b>Agent handoffs</b><span>Demo</span><i data-icon="open"></i></button>
+    <div id="tree"></div>
+  </article>
+  <article data-panel="events" style="--accent:var(--rose)">
+    <button class="head" data-act="events"><i data-icon="pulse"></i><b>Realtime console</b><span id="eventCount"></span><i data-icon="open"></i></button>
+    <div id="eventRows"></div>
+  </article>
+  <article data-panel="apps" style="--accent:var(--mint)">
+    <button class="head" data-act="apps"><i data-icon="grid"></i><b>Apps SDK</b><span>Widget</span><i data-icon="open"></i></button>
+    <div id="appPreview"></div>
+  </article>
+</section>
+<footer><button data-act="help"><i data-icon="info"></i>Hướng dẫn</button><span id="disclaimer"></span><button data-act="history"><i data-icon="history"></i>Lịch sử</button></footer>
+</main>
+<dialog id="modal" aria-labelledby="modal-title">
+  <div class="modal-top"><h2 id="modal-title"></h2><button class="icon" data-act="close" data-icon="close" aria-label="Đóng"></button></div>
+  <div class="modal-content" id="content"></div>
+</dialog>
+<div id="status" role="status"></div>
+<noscript>Cần bật JavaScript để chạy bảng điều khiển.</noscript>
+</body>
+</html>

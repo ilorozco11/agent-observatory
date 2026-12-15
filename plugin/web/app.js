@@ -509,6 +509,8 @@
   $('timezone-label').textContent = `Múi giờ: ${Intl.DateTimeFormat().resolvedOptions().timeZone}`;
   if (location.protocol === 'file:' || state.static) $('live-link').href = 'http://127.0.0.1:47831/';
   document.querySelectorAll('.nav-item[data-view]').forEach(button => button.addEventListener('click', () => setView(button.dataset.view)));
+  if (state.static || location.protocol === 'file:') $('studio-link').remove();
+  else if (state.demo) $('studio-link').href = '/studio?demo=1';
   const officeLink = $('office-window-link');
   function officeUrl() {
     if (state.static) return './agent-observatory-office-preview.html';

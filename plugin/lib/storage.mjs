@@ -35,17 +35,17 @@ export async function appendEvents(events, home = dataHome()) {
 
 export function createEventReader(home = dataHome(), { maxFiles = 100, maxFileBytes = 8 * 1024 * 1024 } = {}) {
   const cache = new Map();
-  return async function readEvents() {
+  return async function readEvents(knownRevision = null) {
     const warnings = [];
     let names;
     try { names = (await readdir(join(home, 'events'))).filter(n => /^[a-f0-9]{32}\.jsonl$/.test(n)); }
-    catch (e) { if (e.code === 'ENOENT') return { events: [], warnings }; throw e; }
+    catch (e) { if (e.code === 'ENOENT') return { events: [], warnings, revision: 'missing', unchanged: knownRevision === 'missing' }; throw e; }
     const files = await Promise.all(names.map(async name => ({ name, stats: await stat(join(home, 'events', name)).catch(() => null) })));
     const active = files.filter(f => f.stats?.isFile()).sort((a,b) => b.stats.mtimeMs - a.stats.mtimeMs).slice(0, maxFiles);
     if (files.length > maxFiles) warnings.push(`Đang hiển thị ${maxFiles} phiên có dữ liệu mới nhất.`);
-    const events = [];
+    const items = [];
     for (const { name, stats } of active) {
-      const signature = `${stats.size}:${stats.mtimeMs}`;
+      const signature = `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}`;
       if (cache.get(name)?.signature !== signature) {
         let text;
         let truncated = false;
@@ -69,12 +69,15 @@ export function createEventReader(home = dataHome(), { maxFiles = 100, maxFileBy
         cache.set(name, { signature, events: parsed, invalid, truncated });
       }
       const item = cache.get(name);
-      events.push(...item.events);
+      items.push(item);
       if (item.invalid) warnings.push('Một số bản ghi đang ghi dở hoặc không hợp lệ đã được bỏ qua.');
       if (item.truncated) warnings.push('Lịch sử phiên dài đã được giới hạn; số liệu phiên đó có thể chỉ gồm phần gần nhất.');
     }
     const retained = new Set(active.map(f => f.name));
     for (const name of cache.keys()) if (!retained.has(name)) cache.delete(name);
-    return { events, warnings: [...new Set(warnings)] };
+    const notes = [...new Set(warnings)];
+    const revision = JSON.stringify([active.map(({name}, i) => [name, items[i].signature]), notes]);
+    const unchanged = revision === knownRevision;
+    return { events: unchanged ? [] : items.flatMap(item => item.events), warnings: notes, revision, unchanged };
   };
 }

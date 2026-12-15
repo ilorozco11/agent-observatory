@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { VERSION } from './server.mjs';
 import { spawn } from 'node:child_process';
 import { open } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
@@ -15,7 +16,7 @@ async function isRunning() {
     const status = await response.json();
     if (status.service !== 'agent-observatory') throw new Error('Port belongs to another service');
     if (status.mode === 'demo') throw new Error('The server on this port is in demo mode. Stop it before opening a live pane.');
-    if (status.version !== '0.2.0') throw new Error('The server on this port is an older version. Restart it from Agent Observatory 0.2.0 before opening the office.');
+    if (status.version !== VERSION) throw new Error('The server on this port is an older version. Restart it from Agent Observatory ' + VERSION + ' before opening the dashboard.');
     return true;
   } catch (e) { if (e.message.includes('another service') || e.message.includes('demo mode') || e.message.includes('older version')) throw e; return false; }
 }

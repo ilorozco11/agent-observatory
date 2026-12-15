@@ -122,7 +122,7 @@ test('session.start only registers immediate commands and preserves the next res
   const host = makeHost();
   const result = { original: true };
   assert.equal(await host.invoke('session.start', {}, result), result);
-  assert.deepEqual(host.calls.register.map(item => [item.name, item.immediate]), [['agents-board', true], ['agents-web', true], ['agents-office', true]]);
+  assert.deepEqual(host.calls.register.map(item => [item.name, item.immediate]), [['agents-board', true], ['agents-web', true], ['agents-studio', true], ['agents-office', true]]);
   assert.equal(host.calls.run.length + host.calls.fetch.length + host.calls.after.length + host.calls.every.length, 0);
 });
 
@@ -364,4 +364,16 @@ test('real ingest/reducer payload preserves null usage, metadata parent and the 
   assert.match(text, /context — · chi phí ước tính —/);
   assert.match(text, /TOOL_6/);
   assert.doesNotMatch(text, /TOOL_0/);
+});
+
+test('Studio command starts the same local server, honors the port, and never opens a pane', async () => {
+  const host = makeHost();
+  host.config.port = '48881';
+  await host.invoke('session.start');
+  const opened = await host.runCommand('agents-studio');
+  assert.match(opened.text, /http:\/\/127\.0\.0\.1:48881\/studio\b/);
+  assert.deepEqual(host.calls.run[0].argv, ['node', '/plugin with spaces/scripts/start.mjs']);
+  assert.equal(host.calls.fetch.length + host.calls.open.length + host.calls.every.length, 0);
+  host.config.runError = new Error('demo mode');
+  assert.match((await host.runCommand('agents-studio')).text, /demo mode/);
 });

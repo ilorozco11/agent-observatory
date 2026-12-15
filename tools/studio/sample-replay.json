@@ -1,0 +1,1 @@
+{"version":1,"events":[{"ms":0,"repo":"codex","stage":"scan","files":8},{"ms":1280,"repo":"codex","stage":"plan","tokens":310},{"ms":2300,"repo":"openai-cs-agents-demo","stage":"route","handoffs":1},{"ms":3740,"repo":"codex","stage":"code","tokens":460,"lines":24},{"ms":5000,"repo":"codex","stage":"test","calls":3},{"ms":6000,"repo":"codex","stage":"finish"}]}

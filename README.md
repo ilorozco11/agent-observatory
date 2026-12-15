@@ -2,7 +2,23 @@
 
 **Mod Claude Code để theo dõi agents bằng pane trong terminal và dashboard web cục bộ.** Giao diện tiếng Việt, monochrome sáng/tối, không cần npm dependencies hoặc dịch vụ bên ngoài.
 
-Bản `0.2.0` bổ sung **cửa sổ văn phòng ảo**: mỗi agent là một nhân vật đi giữa bàn làm việc, thư viện, terminal, bảng phối hợp, khu chờ và phòng nghỉ theo hoạt động được ghi nhận. Nó dùng cùng collector với cây agent, timeline, tools, tasks và usage của dashboard. Các HTML đi kèm là **dữ liệu mẫu được gắn nhãn** để xem giao diện.
+## Mở Roy Agent Studio · 0.3.0
+
+Để xem **hoạt động thật** trên máy đang chạy Claude Code (Node.js 22+), nạp plugin từ thư mục nguồn:
+
+```sh
+git clone https://github.com/ilorozco11/agent-observatory.git
+cd agent-observatory
+claude --plugin-dir ./plugin
+```
+
+Trong Claude Code gõ **`/agents-studio`**. Mở liên kết lệnh trả về, mặc định [http://127.0.0.1:47831/studio](http://127.0.0.1:47831/studio). Hoặc chạy `npm start` ở terminal riêng trong repo rồi mở Studio. **Server không thay cho plugin:** chỉ phiên đã nạp plugin và ghi vào cùng thư mục cục bộ mới hiện. Không cần nhập JSON, cài npm dependencies, cấp API key hoặc đưa nhật ký lên mạng.
+
+- **Studio trực tiếp:** agent trên quỹ đạo, lọc phiên, ghim agent và xem công cụ, nhiệm vụ, model, token, quan hệ, hạn mức, lỗi. Hiệu ứng Dày/Nhẹ/Tĩnh chỉ đổi phần hình, không thêm hoạt động giả.
+- **[Xem mẫu](http://127.0.0.1:47831/studio?demo=1)** dùng snapshot Claude giả lập; **[Demo & JSON](http://127.0.0.1:47831/studio/replay)** mở riêng bản mô phỏng 11 kho mã, 8 tiện ích và phát lại tệp. Hai chế độ này không điền dữ liệu vào Studio thật.
+- **Nâng cấp:** dừng server 0.2.x trên cổng đang dùng, cập nhật checkout/plugin, mở phiên mới. Không cần xóa nhật ký cũ. Xem [cài đặt và xử lý sự cố](docs/studio.md), [hiệu năng](docs/studio-performance.md) và [định dạng phát lại](docs/studio-replay.md).
+
+**Văn phòng ảo**: mỗi agent là một nhân vật đi giữa bàn làm việc, thư viện, terminal, bảng phối hợp, khu chờ và phòng nghỉ theo hoạt động được ghi nhận. Nó dùng cùng collector với cây agent, timeline, tools, tasks và usage của dashboard. Các HTML đi kèm là **dữ liệu mẫu được gắn nhãn** để xem giao diện.
 
 Xem thiết kế, các repo tham khảo và cách phân biệt trạng thái quan sát/suy ra tại [docs/virtual-office.md](docs/virtual-office.md).
 
@@ -43,6 +59,7 @@ Trong phiên Claude Code đó:
 /agents-board
 /agents-board all
 /agents-web
+/agents-studio
 /agents-office
 /agents-board close
 ```
@@ -52,12 +69,13 @@ Trong phiên Claude Code đó:
 | `/agents-board` | Mở pane theo dõi phiên hiện tại; có nút đổi phạm vi |
 | `/agents-board all` | Xem mọi phiên đã được collector ghi nhận trên cùng máy |
 | `/agents-web` | Khởi động server nếu cần và trả URL dashboard web |
+| `/agents-studio` | Mở URL Roy Agent Studio, tự kết nối luồng cục bộ |
 | `/agents-office` | Khởi động server nếu cần và trả URL cửa sổ văn phòng ảo |
 | `/agents-board close` | Đóng pane, dừng polling của pane |
 
 Lệnh mở dashboard khởi động server nền nếu chưa chạy. Đóng pane không tắt collector hoặc server vì các phiên khác có thể đang sử dụng chúng. Muốn quản lý vòng đời server bằng terminal, chạy `npm start` trong một terminal riêng **trước** khi mở pane; dùng `Ctrl+C` ở terminal đó để dừng server.
 
-Nếu nâng cấp từ 0.1.0, dừng server cũ rồi khởi động server từ thư mục 0.2.0 và reload plugin. Launcher sẽ báo rõ nếu cổng hiện vẫn do server phiên bản cũ sử dụng. Nhật ký cũ tương thích; trường hoạt động model mới sẽ xuất hiện từ lúc nạp bản mới.
+Nếu nâng cấp từ 0.1.x hoặc 0.2.x, dừng server cũ rồi khởi động server từ thư mục 0.3.0 và reload plugin. Launcher sẽ báo rõ nếu cổng hiện vẫn do server phiên bản cũ sử dụng. Nhật ký cũ tương thích; trường hoạt động model mới sẽ xuất hiện từ lúc nạp bản mới.
 
 ### Cài từ GitHub
 
@@ -103,7 +121,7 @@ Mở phiên mới hoặc chạy `/reload-plugins` trong phiên hiện tại. Kh�
 | Trạng thái nguồn | Đang kết nối, mất kết nối, sự kiện đã cũ, dữ liệu mẫu; giữ snapshot cuối khi mất kết nối |
 | Tạm dừng màn hình | Giữ nguyên dashboard để đọc; agents vẫn tiếp tục làm việc |
 
-Web nhận cập nhật qua SSE mỗi 2 giây; pane poll mỗi 2 giây khi đang mở. Usage phiên được gộp tối đa một bản ghi mỗi 5 giây. Đây là nhịp cập nhật giao diện/collector, không phải cam kết độ trễ của runtime.
+Dashboard và văn phòng nhận cập nhật qua SSE mỗi 2 giây; Studio trực tiếp nhận thay đổi qua SSE dùng chung với heartbeat 4 giây; pane poll mỗi 2 giây khi đang mở. Usage phiên được gộp tối đa một bản ghi mỗi 5 giây. Đây là nhịp cập nhật giao diện/collector, không phải cam kết độ trễ của runtime.
 
 Văn phòng gần thời gian thực, không nhận từng token để làm hoạt ảnh. Tool rất nhanh có thể hoàn tất giữa hai snapshot; lịch sử tool vẫn ghi nhận nó. `Đang gọi model` dựa trên khoảng `turn.step` đang mở; `Đang xử lý` chỉ là suy ra từ lượt đang chạy khi chưa có tín hiệu chi tiết. Mod không thu thập nội dung suy nghĩ.
 
@@ -140,7 +158,7 @@ Server chỉ lắng nghe `127.0.0.1`, kiểm tra Host/Origin, không có endpoin
 
 Đặt các biến trên **trước khi khởi động Claude Code**. Chỉ các phiên đã nạp plugin và ghi vào cùng thư mục dữ liệu mới xuất hiện. Phiên ở máy/VM/container khác cần collector tại môi trường đó; bản này chưa có server tổng hợp nhiều máy.
 
-## 6. Giới hạn của bản 0.2.0
+## 6. Giới hạn của bản 0.3.0
 
 - Thu thập kể từ lúc plugin được nạp; không tự dựng lại lịch sử hoạt động trước đó.
 - Có thể thiếu agent ID ở một số hook/phiên bản. Metadata từ function hook `agent.spawn` bổ sung tên, model và parent khi có.
@@ -160,7 +178,7 @@ npm test
 npm run preview
 ```
 
-`check` kiểm tra cú pháp, JSON, liên kết manifest/hook và cấu trúc HTML cơ bản. Tests gồm reducer, chuẩn hóa dữ liệu, đọc transcript, collector process, HTTP/SSE, office state mapping và native stream contract dùng mock của host. `preview` tạo cả dashboard và văn phòng dưới dạng HTML độc lập tại `artifacts/`.
+`check` kiểm tra cú pháp, JSON, liên kết manifest/hook và cấu trúc HTML cơ bản. Tests gồm reducer, chuẩn hóa dữ liệu, đọc transcript, collector process, HTTP/SSE, office state mapping và native stream contract dùng mock của host, Studio DOM/Canvas mô phỏng và hợp đồng SSE trực tiếp. `preview` tạo cả dashboard và văn phòng dưới dạng HTML độc lập tại `artifacts/`.
 
 **Đã kiểm tra đường dữ liệu từ hook process → nhật ký → API/SSE.** Môi trường xây dựng không cài Claude Code, nên chưa xác nhận cài và render pane trên runtime thật. Browser render cũng chưa được xác nhận do môi trường kiểm tra không mở được Chromium/local server. Xem `docs/verification.md` để biết phạm vi chính xác.
 
@@ -173,6 +191,7 @@ plugin/hooks/                   Function hooks, classic hooks và native pane
 plugin/lib/                     Normalize, journal, usage, reducer và demo
 plugin/scripts/                 Collector, server, launcher
 plugin/web/                     Dashboard web HTML/CSS/JS
+plugin/web/studio/              Roy Agent Studio trực tiếp và Replay Lab
 scripts/                        Local consistency check và build preview
 tests/                          Model, ingestion, HTTP/SSE integration
 test-support/                   Native host contract tests

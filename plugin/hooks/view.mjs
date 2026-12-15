@@ -204,6 +204,8 @@ export function renderBoard(ui, state, actions) {
   if (state.snapshot?.source?.latestEventAt) children.push(Text({ dimColor: true, children: `Event mới nhất: ${ageText(state.snapshot.source.latestEventAt, state.now)} trước` }));
   if (state.snapshot?.source?.mode === 'demo') children.push(Text({ bold: true, children: 'DỮ LIỆU MẪU · không phải agent đang làm việc thật' }));
   for (const warning of (state.snapshot?.source?.warnings ?? []).slice(0, 3)) children.push(Text({ children: String(warning) }));
+  const studioUrl = state.baseUrl + '/studio';
+  children.push(Box({ marginTop: 1, children: [Link ? Link({ href: studioUrl, label: 'Roy Agent Studio' }) : Text({ children: studioUrl })] }));
   children.push(Box({ marginTop: 1, children: [Link ? Link({ href: state.baseUrl, label: 'Mở dashboard web' }) : Text({ children: state.baseUrl })] }));
   children.push(sessionSummary(ui, sessions, state));
   children.push(Box({ key: 'tabs', flexDirection: 'row', columnGap: 1, children: [
