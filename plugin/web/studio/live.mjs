@@ -1,4 +1,4 @@
-import { assertSnapshot, liveView, motionState, series, BIN_MS, BIN_COUNT, projectGroups, projectSessions, eventSeries, freshEvents } from './live-model.mjs';
+import { assertSnapshot, liveView, motionState, series, BIN_MS, BIN_COUNT, projectGroups, projectSessions, eventSeries, freshEvents, createStudioClock } from './live-model.mjs';
 
 const $ = id => document.getElementById(id);
 function el(tag, value, css) {
@@ -9,8 +9,21 @@ function el(tag, value, css) {
 }
 const format = n => Number.isFinite(n) ? n.toLocaleString('vi-VN') : '—';
 const percent = n => Number.isFinite(n) ? format(n) + '%' : '—';
-const timeFormat = new Intl.DateTimeFormat('vi-VN',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});
-const clock = ts => ts ? timeFormat.format(new Date(ts)) : '—';
+let localClock = createStudioClock();
+let zoneOffset = new Date().getTimezoneOffset();
+const clock = ts => localClock.time(ts);
+function updateClock() {
+  const now = new Date();
+  // Reuse cached formatters, but pick up an OS offset change without a reload.
+  if (now.getTimezoneOffset() !== zoneOffset) {
+    localClock = createStudioClock();
+    zoneOffset = now.getTimezoneOffset();
+    if (current) render();
+  }
+  const header = $('local-clock');
+  header.textContent = clock(now);
+  header.title = localClock.zone || 'Giờ địa phương';
+}
 const statusNames = new Map(Object.entries({
   running:'Đang chạy', waiting:'Chờ bạn', idle:'Tạm nghỉ', completed:'Kết thúc',
   unknown:'Chưa rõ', error:'Lỗi', success:'Thành công', cancelled:'Đã ngắt',
@@ -72,7 +85,7 @@ function detail() {
   show(agent.name, el('p', session.project + ' · ' + session.id),
     rows([['Agent ID',agent.id],['Trạng thái ghi nhận',status(agent.status)],
       ['Model',agent.model],['Nhiệm vụ',agent.task],['Agent cha',agent.parentId],
-      ['Lần cuối',new Date(agent.lastEventAt).toLocaleString('vi-VN')],
+      ['Lần cuối',localClock.detail(agent.lastEventAt)],
       ['Tool / lỗi',format(agent.toolCalls) + ' / ' + format(agent.errors)], ...tokens(agent)]),
     el('h3','Tệp đã ghi nhận'), rows(agent.files.map((file,i) => [i+1,file])),
     el('h3','Lịch sử công cụ'),rows(toolRows(agent)));
@@ -270,7 +283,7 @@ function roster() {
 function toolRows(agent) {
   return agent.tools.map(t => [
     t.name + ' · ' + status(t.status),
-    [clock(t.startedAt || t.endedAt), t.durationMs == null ? null : format(t.durationMs)+' ms', t.summary].filter(Boolean).join(' · '),
+    [clock(t.startedAt ?? t.endedAt), t.durationMs == null ? null : format(t.durationMs)+' ms', t.summary].filter(Boolean).join(' · '),
   ]);
 }
 function eventRow(e) {
@@ -676,12 +689,12 @@ function connect() {
   s.onerror = () => { if (stream === s) fail('Mất kết nối với collector.'); };
   receivedAt = Date.now();
 }
-$('utc').textContent = new Date().toISOString().slice(11,19);
+updateClock();
 setInterval(() => {
   if (document.hidden) return;
   // The model's time window keeps aging even with no data changes.
   if (!paused && current?.source.mode === 'live' && Date.now() >= nextAgeCheck) render();
-  $('utc').textContent = new Date().toISOString().slice(11,19);
+  updateClock();
   if (stream && Date.now()-receivedAt > 12000) { fail('Chưa nhận được snapshot mới.'); connect(); }
 },1000);
 $('pause').onclick = () => {

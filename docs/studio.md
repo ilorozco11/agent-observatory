@@ -2,14 +2,16 @@
 
 ## Khởi động
 
-Cần Node.js 22+ và Claude Code có Mods/function hooks. Không cần npm install, database hay dịch vụ trung gian. Trong checkout đã cập nhật, chạy:
+Cần Node.js 22+ và Claude Code có [Mods](https://code.claude.com/docs/en/plugins/mods/overview). Dự án khuyến nghị Claude Code 2.1.299+ cho phần giao diện mod; nếu bản cài thiếu khai báo kiểu cho API, cập nhật CLI và kiểm tra lại theo [tài liệu giao diện](https://code.claude.com/docs/en/plugins/mods/interface). Không cần npm install, database hay dịch vụ trung gian. Trong checkout đã cập nhật, chạy:
 
 ```sh
 node --version
+claude --version
+claude plugin validate ./plugin
 claude --plugin-dir ./plugin
 ```
 
-Trong phiên đó, dùng `/agents-studio` rồi mở liên kết của lệnh trong trình duyệt trên **cùng máy**. Có thể thay `./plugin` bằng đường dẫn tuyệt đối khi chạy Claude từ dự án khác. Nếu plugin đã cài qua marketplace, cập nhật và mở lại phiên đó, không nạp thêm bằng `--plugin-dir`. Lệnh mở pane `/agents-board`, dashboard `/agents-web` và văn phòng `/agents-office` vẫn tương thích.
+Trong terminal Claude Code, gõ `/plugin`. Kiểm tra dòng **mod active** bên dưới các thẻ có tên `agent-observatory`. Lệnh `validate` chỉ kiểm tra cấu trúc, không chứng minh mod đã chạy. Sau đó dùng `/agents-studio` rồi mở liên kết của lệnh trong trình duyệt trên **cùng máy**. Có thể thay `./plugin` bằng đường dẫn tuyệt đối khi chạy Claude từ dự án khác. Nếu plugin đã cài qua marketplace, cập nhật và mở lại phiên đó, không nạp thêm bằng `--plugin-dir`. Lệnh mở pane `/agents-board`, dashboard `/agents-web` và văn phòng `/agents-office` vẫn tương thích.
 
 Muốn quản lý server thủ công: chạy `npm start` trong terminal riêng trước khi dùng các lệnh trên. Khi nâng cấp, dừng bản cũ (Ctrl+C nếu chạy foreground), cập nhật checkout bằng `git pull --ff-only` khi đang ở đúng nhánh, sau đó mở lại Claude Code và server. Nếu server nền cũ vẫn chiếm cổng, chọn một cổng trống cho cả hai terminal, ví dụ `export AGENT_OBSERVATORY_PORT=47832`. Không xóa dữ liệu cũ.
 
@@ -29,6 +31,8 @@ Muốn quản lý server thủ công: chạy `npm start` trong terminal riêng t
 
 ## Số liệu và hiệu ứng
 
+- **Giờ địa phương** dùng múi giờ của trình duyệt cho đồng hồ, nhật ký và chi tiết. Mốc dữ liệu gốc, thứ tự sự kiện và thời lượng phát lại không thay đổi.
+- Nếu nhấn Esc hoặc từ chối cấp quyền làm lượt bị ngắt, Studio ghi nhận [`Interrupt`](https://code.claude.com/docs/en/hooks#interrupt) khi Claude Code gửi tín hiệu này. Công cụ chưa có kết quả được đánh dấu chưa rõ, không mặc định là thành công.
 - Đầu trang đếm phiên, agent, agent chạy/chờ và tool theo bộ lọc phiên. Chọn một agent trong danh sách hoặc trên quỹ đạo để ghim. Bấm tên dưới bản đồ để xem model, quan hệ, tệp, token và lịch sử tool. Nhấn “Đã ghim” để theo lại agent cập nhật gần nhất. Ô tìm kiếm chỉ lọc danh sách.
 - Quỹ đạo có tối đa 11 vị trí mang nhãn. Agent ngoài bản đồ vẫn chọn được; agent được ghim luôn có vị trí. Ở màn hình nhỏ, một số nhãn ẩn để tránh chồng chữ. Số hạt sáng và chuyển động quỹ đạo chỉ để minh họa; vòng lóe tại agent phản ánh sự kiện trong 6 giây gần nhất. Dày/Nhẹ/Tĩnh không thay đổi dữ liệu. Tôn trọng tùy chọn giảm chuyển động của hệ điều hành.
 - Khi nhận sự kiện mới trong sáu giây gần nhất, dải nhật ký và khung liên quan sáng lên theo agent đang chọn. Vòng ở **Sự kiện** phản hồi hoạt động công cụ trong bộ lọc. Hạt sáng trên nhánh **Điều phối** chỉ xuất hiện khi có sự kiện mở agent con tương ứng. Các cột là số đếm thực tế, không phải âm thanh.
@@ -44,5 +48,7 @@ Muốn quản lý server thủ công: chạy `npm start` trong terminal riêng t
 4. Chỉ URL localhost trên máy cài plugin mới đọc dữ liệu thật. Không mở host công khai, chuyển tiếp cổng hoặc đăng nhật ký lên GitHub để kết nối một Site bên ngoài.
 
 Studio không điều khiển agent và không truy cập transcript trực tiếp. Dùng chuẩn riêng tư của collector hiện tại, xem [README](../README.md). Chế độ trực tiếp không lưu metadata vào localStorage. Inter, DM Mono và Space Grotesk được phục vụ từ thư mục [assets](../plugin/web/studio/assets) với giấy phép OFL đi kèm.
+
+**Đã kiểm tra:** Claude Code 2.1.347 trên Linux x64, chạy `claude plugin validate ./plugin` và khởi tạo bằng `--init-only` trong môi trường tách biệt, không đăng nhập. Nhật ký có sự kiện mở và kết thúc phiên. Chưa kiểm thử pane trong phiên đăng nhập thật hay Claude Code chạy trực tiếp trên Windows. Đường dẫn Windows có khoảng trắng mới được thử với host mô phỏng.
 
 Kiểm tra bằng `npm run check`, `npm run privacy-check`, `npm test`. Các kiểm thử Node dùng collector và HTTP loopback, DOM/Canvas và host Claude giả lập, không thay thế kiểm tra hiển thị trên trình duyệt hoặc cài plugin thật.

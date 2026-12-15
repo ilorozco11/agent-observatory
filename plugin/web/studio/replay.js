@@ -388,11 +388,17 @@ document.addEventListener('keydown',e=>{
   if(e.key==='/'){e.preventDefault();showSearch()}
   if(e.key===' '&&!e.target.closest('button,a')){e.preventDefault();toggle()}
 });
-function utc(){$('utc').textContent=new Date().toISOString().slice(11,19)}
+// This wall clock is independent of the replay's elapsed timeline.
+function wallClock(){
+  if(document.hidden)return;
+  $('local-clock').textContent=new Date().toLocaleTimeString('vi-VN',{
+    hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'
+  });
+}
 document.addEventListener('visibilitychange',()=>{base=performance.now();persist()});
 window.addEventListener('pagehide',persist);
 window.addEventListener('resize',()=>{update()});
-utc();setInterval(utc,1000);
+wallClock();setInterval(wallClock,1000);
 tokenPreview();$('tree').innerHTML=treeHTML();$('appPreview').innerHTML=mapHTML();
 update();requestAnimationFrame(loopFrame);
 })();

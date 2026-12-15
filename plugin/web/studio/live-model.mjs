@@ -13,6 +13,25 @@ export const BIN_MS = 10000;
 export const MAP_LIMIT = 11;
 export const age = (v, now) => v ? Math.max(0, now - Date.parse(v)) : Infinity;
 
+// Presentation only. The default time zone belongs to the viewing browser,
+// not the collector, the locale or a hard-coded offset. The formatter applies
+// the offset for each event's own date, including DST transitions.
+export function createStudioClock() {
+  const options = {hourCycle:'h23', hour:'2-digit', minute:'2-digit', second:'2-digit'};
+  const time = new Intl.DateTimeFormat('vi-VN',options);
+  const detail = new Intl.DateTimeFormat('vi-VN',{...options,day:'2-digit',month:'2-digit',year:'numeric'});
+  function display(formatter, value) {
+    if (typeof value !== 'string' && typeof value !== 'number' && !(value instanceof Date)) return '—';
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? formatter.format(date) : '—';
+  }
+  return {
+    zone:time.resolvedOptions().timeZone,
+    time:value => display(time,value),
+    detail:value => display(detail,value),
+  };
+}
+
 export function assertSnapshot(snapshot, demoRequested = false) {
   if (snapshot?.schemaVersion !== 1 || !Number.isFinite(Date.parse(snapshot.generatedAt)) ||
       !['demo', 'live'].includes(snapshot.source?.mode) || !Array.isArray(snapshot.sessions) ||

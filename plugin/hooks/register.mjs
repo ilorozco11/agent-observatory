@@ -11,7 +11,8 @@ function hostOf($) {
   return {
     register: (name, description, argumentHint) => $.command.register({ name, description, argumentHint, immediate: true }),
     sessionId: () => $.session.id(),
-    pluginRoot: () => $.plugin.root(),
+    // Claude exposes the absolute plugin directory as a string, not an RPC.
+    pluginRoot: () => $.plugin.root,
     port: () => $.env.get('AGENT_OBSERVATORY_PORT'),
     fetch: url => $.http.fetch(url, { method: 'GET' }),
     run: argv => $.process.run(argv, { timeoutMs: 10000 }),
@@ -297,7 +298,7 @@ export function register(on) {
   on('ui.render', { component: 'Pane' }, async ($, e, next) => {
     if (e.requestId !== PANE || !state.host) return next(e);
     if (e.surface !== 'terminal' && e.surface !== 'desktop' && e.surface !== 'vscode') return next(e);
-    const ui = await $.ui.resolve(e);
+    const ui = $.ui.resolve(e);
     return renderBoard(ui, state, actionsOf(state));
   });
 

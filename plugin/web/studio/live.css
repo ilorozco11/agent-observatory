@@ -88,7 +88,7 @@ article>.ticks,.ticks { height:30px; gap:2px; display:flex; align-items:center; 
   header { padding:8px 0 3px; flex-wrap:nowrap; gap:12px; }
   #kpis { flex:1; display:flex; order:0; justify-content:space-around; gap:3px; }
   .kpi span,.micro,.rail-title,.rail-title b,.orbit-nav h2 { font-size:.65rem; }
-  .kpi b,#utc { font-size:1.05rem; }
+  .kpi b,#local-clock { font-size:1.05rem; }
   h1 { font-size:1.1rem; }
   nav { flex-wrap:nowrap; min-height:34px; gap:6px; padding:3px 0; font-size:.68rem; }
   nav select,nav button,.links,#explore { font-size:.68rem; }
@@ -149,7 +149,7 @@ article>.ticks,.ticks { height:30px; gap:2px; display:flex; align-items:center; 
   #kpis { grid-template-columns:repeat(5,minmax(0,1fr)); }
 }
 @media(max-width:355px) {
-  #utc,.system .micro { font-size:.72rem; }
+  #local-clock,.system .micro { font-size:.72rem; }
   .links { font-size:.67rem; }
   .kpi span { font-size:.61rem; }
 }
