@@ -1,4 +1,4 @@
-import { assertSnapshot, retainedHistory, reportedCost, liveView, motionState, series, BIN_MS, BIN_COUNT, projectGroups, projectSessions, eventSeries, freshEvents, createStudioClock, taskDependencies, constellationSignals, callChart, callLinks,
+import { assertSnapshot, retainedHistory, reportedCost, liveView, motionState, series, BIN_MS, BIN_COUNT, projectGroups, projectSessions, previousEvents, eventSeries, freshEvents, createStudioClock, taskDependencies, constellationSignals, callChart, callLinks,
   OUTCOME_COLS, ISSUE_LIMIT, toolOutcomes, toolEvidence, outcomeSignal, observedIssues, issueContext } from './live-model.mjs';
 
 import { createLanguage } from './i18n.mjs';
@@ -56,7 +56,9 @@ function cost(item) {
   return (kind === 'estimate' ? '≈ ' : '') + value;
 }
 
+let updateRosterDialog;
 function show(title, ...parts) {
+  updateRosterDialog = null;
   $('modal-title').textContent = title;
   $('content').replaceChildren(...parts);
   if (!modal.open) modal.showModal();
@@ -84,8 +86,7 @@ function rows(items, empty = tr('noRecords'), project = item => item) {
   return box;
 }
 
-function detail() {
-  const { agent, session } = data();
+function detail({ agent, session } = data()) {
   if (!agent) return;
   show(agent.name, el('p', session.project + ' · ' + session.id),
     rows([['Agent ID',agent.id],[tr('recordedStatus'),status(agent.status)],
@@ -99,13 +100,15 @@ function detail() {
 // The dialog is a snapshot. If new data arrives while open, re-select by
 // exact id on the latest frame; never silently switch to a different agent.
 function focusSession(session, key = null) {
-  modal.close();
-  projectKey = projectGroups(current).find(g => g.sessions.some(s => s.id === session.id))?.key ?? '';
-  const scope = $('scope');
-  if (!projectSessions(current, projectKey).some(s => s.id === session.id)) {
-    projectKey = '';
-    scope.replaceChildren(new Option(tr('outOfScope'), session.id));
+  if (!view.frame.sessions.some(s => s.id === session.id)) {
+    show(tr('absentAgent'),el('p',tr('pickOther')));
+    return;
   }
+  modal.close();
+  projectKey = projectGroups(view.frame).find(g => g.sessions.some(s => s.id === session.id))?.key ?? '';
+  const scope = $('scope');
+  // The target may be in another project; rebuild options before selecting.
+  scope.replaceChildren(new Option(session.project,session.id));
   scope.value = session.id;
   sessionList = '';
   pinned = key;
@@ -140,7 +143,7 @@ function explore() {
 // same filtered frame, never the live selection or a global agent lookup.
 function history() {
   if (!view) return;
-  const sessions = view.sessions;
+  const sessions = view.historySessions;
   let selected = view.selected?.session.id;
   const search = el('input');
   search.type = 'search';
@@ -256,8 +259,11 @@ function historySession(content, session, agents) {
 }
 
 function concerns() {
-  const agents = view.agents.filter(({agent}) => !agent.endedAt && ['waiting','error'].includes(agent.status));
-  const tasks = view.sessions.flatMap(session => taskDependencies(session)
+  const agents = view.historySessions.flatMap(session => session.agents
+    .filter(agent => !agent.endedAt && ['waiting','error'].includes(agent.status))
+    .map(agent => ({session,agent,stale:!demo && view.now - Date.parse(agent.lastEventAt) >
+      (current.source.staleAfterMs ?? 90_000)})));
+  const tasks = view.historySessions.flatMap(session => taskDependencies(session)
     .filter(t => t.waiting.length || t.unknown.length).map(t => ({session, ...t})));
   return {agents,tasks};
 }
@@ -277,11 +283,12 @@ function inspect() {
     el('h3',tr('agentsNeedingAttention')),
     choices(agents.map(item => [item.agent.name + ' · ' + status(item.agent.status),
       [item.session.project, item.session.id, item.stale ? tr('stale') : '', item.agent.task].filter(Boolean).join(' · '),
-      () => focusSession(item.session,item.key)]),tr('noAttention')),
+      () => detail(item)]),tr('noAttention')),
     el('h3',tr('dependencies')),
     choices(tasks.map(item => [item.task.subject,
       [item.session.project,item.session.id,dependencyText(item)].join(' · '),
-      () => focusSession(item.session)]),tr('noBlocked')));
+      () => show(item.task.subject,el('p',item.session.project + ' · ' + item.session.id),
+        el('small',dependencyText(item)),panelLink(tr('attention'),inspect))]),tr('noBlocked')));
 }
 
 function panelLink(text, action) {
@@ -293,7 +300,7 @@ function panelLink(text, action) {
 
 function issues() {
   if (!view) return;
-  const {items,total} = observedIssues(view.sessions);
+  const {items,total} = observedIssues(view.historySessions);
   show(tr('issues'), el('small',count('retained',total) +
     (total > ISSUE_LIMIT ? ' · ' + count('issueLimit',ISSUE_LIMIT) : '') + '. ' + tr('issueInfo')),
     panelLink(tr('backToAttention'), inspect),
@@ -326,13 +333,46 @@ function selectedLog() {
     rows(agent.events,undefined,e => eventRow({...e,project:session.project,sessionId:session.id})));
 }
 
-const kpis = ['sessions','agents','active','waiting','calls'].map(key => {
+function listAgents(offMap = false) {
+  if (!view) return;
+  const stamp = el('small'), list = el('div',null,'search-list drill');
+  show(tr(offMap ? 'offOrbit' : 'running'),stamp,list);
+  let rendered;
+  updateRosterDialog = () => {
+    const entries = offMap ? view.agents.filter(item => !view.map.includes(item)) : view.agents;
+    stamp.textContent = view.offline ? tr('offline') : count('countAgents',entries.length) + ' · ' + clock(view.now);
+    const signature = JSON.stringify(entries.map(({key,agent,session}) => [key,agent.name,agent.model,session.project]));
+    if (signature === rendered) return;
+    rendered = signature;
+    const focused = document.activeElement?.parentElement === list ? document.activeElement.dataset.key : null;
+    const buttons = entries.map(({key,agent,session}) => {
+      const button = el('button');
+      button.dataset.key = key;
+      button.append(el('b',agent.name),el('small',[session.project,session.id,agent.id,agent.model].filter(Boolean).join(' · ')));
+      button.onclick = () => {
+        const match = view.agents.find(item => item.key === key);
+        if (!match) return;
+        modal.close();
+        $('search').value = '';
+        pin(match);
+      };
+      return button;
+    });
+    list.replaceChildren(...buttons);
+    if (focused) (buttons.find(button => button.dataset.key === focused) ?? $('close')).focus({preventScroll:true});
+  };
+  updateRosterDialog();
+}
+const kpiLabels = demo ? ['sessions','agents','active','waiting','calls']
+  : ['sessions','running','onOrbit','offOrbit','calls'];
+const kpis = kpiLabels.map(key => {
   const button = el('button',null,'kpi');
   const value = el('b','—'), name = el('span',tr(key));
   button.append(name, value);
-  button.onclick = key === 'waiting' ? inspect : explore;
+  button.onclick = key === 'waiting' ? inspect : key === 'running' || key === 'offOrbit'
+    ? () => listAgents(key === 'offOrbit') : explore;
   $('kpis').append(button);
-  return {key,name,value};
+  return {key,name,value,button};
 });
 function graph(bins, color) {
   const ns = 'http://www.w3.org/2000/svg';
@@ -429,7 +469,7 @@ function roster() {
   const q = $('search').value.trim().toLocaleLowerCase('vi');
   const filtered = view.agents.filter(({agent:a,session:s}) =>
     !q || [a.name,a.id,a.model,s.project,s.id].some(v => v?.toLocaleLowerCase('vi').includes(q)));
-  $('agentCount').textContent = format(filtered.length) + ' / ' + format(view.agents.length);
+  $('agentCount').textContent = view.offline ? '—' : format(filtered.length) + ' / ' + format(view.agents.length);
   const key = JSON.stringify(filtered.map(a => [a.key,a.agent.name,a.session.project,label(a)]));
   const box = $('roster');
   if (key !== rosterKey) {
@@ -597,7 +637,11 @@ function signals() {
   const focus = $('agent-focus');
   focus.hidden = !agent;
   focus.dataset.dense = String(view.agents.length > 6);
-  if (agent) {
+  if (!agent) {
+    $('focus-name').textContent = $('focus-session').textContent = $('focus-tool').textContent = '';
+    focus.title = '';
+    focus.setAttribute('aria-label',tr('noAgent'));
+  } else {
     const tool = agent.tools[0];
     const toolLabel = tool ? tool.name + ' · ' + status(tool.status) : label(view.selected);
     $('focus-name').textContent = agent.name;
@@ -610,11 +654,10 @@ function signals() {
   $('latest').disabled = !latest;
   $('history').disabled = false;
   $('explore').disabled = !view.sessions.length;
-  $('explore').textContent = count('countSessions',view.sessions.length);
-  const {agents,tasks} = concerns();
-  $('inspect').disabled = !view.sessions.length;
-  $('inspect').textContent = tr('attention') + ' · ' + format(agents.length+tasks.length) + ' ↗';
-  $('inspect').dataset.hot = String(agents.length + tasks.length > 0);
+  $('explore').textContent = view.offline ? tr('browse') : count('countSessions',view.sessions.length);
+  // Waiting/error evidence belongs to an explicit review, never live totals.
+  $('inspect').disabled = !view.historySessions.length;
+  $('inspect').textContent = tr('inspectLink');
   const model = agent ? eventSeries(agent.events,view.now)[2] : [];
   ticks('requests',model,tr('modelTicks'));
   const combined = view.bins[0].map((n,i) => n + view.bins[1][i] + view.bins[5][i]);
@@ -726,7 +769,7 @@ function changedSignals(previous) {
   const events = freshEvents(previous,view);
   if (!events.length) return;
   orbit.signal?.(constellationSignals(events,view.map));
-  const links = callLinks(events,view.map,previous.events);
+  const links = callLinks(events,view.map,previousEvents(previous));
   for (const i of orbit.link?.(links) ?? []) {
     const color = series[i][1];
     play(charts[i].chart,[{boxShadow:'inset 3px 0 0 '+color+', inset 18px 0 26px '+color+'38'},
@@ -798,39 +841,43 @@ function panels() {
 function render(incoming = false, relabel = false) {
   const previous = incoming ? view : null;
   if (!current) return;
-  const projects = projectGroups(current);
+  const scope = $('scope');
+  if (!relabel) {
+    const now = demo ? Date.parse(current.generatedAt) : frozenAt ?? Date.now();
+    view = liveView(current,scope.value,pinned,now,projectKey,view?.map,
+      {demo, disconnected:!!failure, followScope:true});
+    nextAgeCheck = Math.min(Date.now()+4000, view.frame.expires ?? Infinity);
+    if (pinned && pinned !== view.selected?.key) pinned = null;
+    if (view.sessionId !== scope.value || view.projectKey !== projectKey) {
+      $('search').value = '';
+      stopEffects();
+    }
+    projectKey = view.projectKey;
+  }
+  const projects = projectGroups(view.frame);
   const filter = $('project');
-  const index = projects.findIndex(g => g.key === projectKey);
-  const missing = projectKey && index === -1;
-  const groupSignature = JSON.stringify([projects.map(g => [g.key,g.label]),Boolean(missing)]);
+  const groupSignature = JSON.stringify(projects.map(g => [g.key,g.label]));
   if (groupSignature !== projectList) {
     projectList = groupSignature;
     projectOptions = projects.map(g => g.key);
     filter.replaceChildren(new Option(tr('allProjects'),''),...projects.map((g,i) => new Option(g.label,String(i+1))));
-    if (missing) filter.add(new Option(tr('filteredProject'),'missing'));
   }
-  filter.value = missing ? 'missing' : projectKey ? String(index+1) : '';
-  const available = projectSessions(current,projectKey);
+  filter.value = projectKey ? String(projectOptions.indexOf(projectKey)+1) : '';
+  const available = projectSessions(view.frame,projectKey);
   const signature = JSON.stringify(available.map(s => [s.id, s.project]));
-  const scope = $('scope');
   if (signature !== sessionList) {
     sessionList = signature;
-    const selected = scope.value;
     scope.replaceChildren(new Option(tr('allSessions'),''), ...available.map(s =>
       new Option(s.project + ' · ' + s.id.slice(0,10), s.id)));
-    if (selected && !available.some(s => s.id === selected)) {
-      scope.add(new Option(tr('outOfScope') + ' · ' + selected.slice(0,10), selected));
-    }
-    scope.value = selected;
   }
-  if (!relabel) {
-    const now = current.source.mode === 'demo' ? Date.parse(current.generatedAt) : frozenAt ?? Date.now();
-    view = liveView(current,scope.value,pinned,now,projectKey,view?.map);
-    nextAgeCheck = Date.now() + 4000;
-    if (pinned && pinned !== view.selected?.key) pinned = null;
-  }
-  kpis.forEach(({value:k},i) => { k.textContent = num(view.totals[i]); k.title = format(view.totals[i]); });
+  scope.value = view.sessionId;
+  kpis.forEach(({button,value:k},i) => {
+    k.textContent = view.offline ? '—' : num(view.totals[i]);
+    k.title = view.offline ? tr('offline') : format(view.totals[i]);
+    button.disabled = view.offline || !view.totals[i];
+  });
   roster();
+  if (modal.open) updateRosterDialog?.();
   panels();
   signals();
   charts.forEach(({plot},i) => plot(view.sessions.length ? view.bins[i] : null,view.signal === i));
@@ -853,13 +900,12 @@ function render(incoming = false, relabel = false) {
   $('follow').disabled = $('current').disabled = !view.selected;
   $('prev').disabled = $('next').disabled = view.agents.length < 2;
   $('empty').hidden = Boolean(view.selected);
-  $('empty-title').textContent = missing ? tr('missingProject') :
-    !view.sessions.length && scope.value ? tr('missingSession') :
-    view.sessions.length ? tr('emptySession') : tr('emptyStudio');
-  $('empty-body').textContent = (projectKey || scope.value) ? tr('resetFilters') :
-    tr('connectHelp');
+  $('empty-title').textContent = view.offline ? tr('offline') :
+    current.sessions.length ? tr('noRunning') : tr('emptyStudio');
+  $('empty-body').textContent = view.offline ? tr('retrying') :
+    current.sessions.length ? tr('seeHistory') : tr('connectHelp');
   const overflow = view.runningOutside ? ' · ' + format(view.runningOutside) + ' ' + tr('overflow') : '';
-  $('meter').textContent = format(view.map.length) + '/' + count('onMap',view.agents.length) + overflow + ' · ' + tr('visuals');
+  $('meter').textContent = view.offline ? tr('offline') : format(view.map.length) + '/' + count('onMap',view.agents.length) + overflow + ' · ' + tr('visuals');
   $('received').textContent = tr('updated') + ': ' + clock(current.generatedAt);
   connection();
   if (!relabel && animate() && previous) changedSignals(previous);
@@ -906,6 +952,11 @@ function connection() {
   if ($('notice').textContent !== notes) $('notice').textContent = notes;
   $('notice').hidden = !notes;
   $('notice').dataset.sampleOnly = String(notes === sampleNotice);
+  if (!current && failure) {
+    $('empty').hidden = false;
+    $('empty-title').textContent = tr('offline');
+    $('empty-body').textContent = tr(failure);
+  }
 }
 function stopAnimation() {
   stopEffects();
@@ -940,6 +991,7 @@ function flush() {
   if (document.hidden || !pending || (paused && current)) return;
   try {
     const value = typeof pending === 'string' ? JSON.parse(pending) : pending;
+    if (!demo && value?.source?.mode === 'demo') { fail('demoInfo'); return; }
     current = assertSnapshot(value, demo);
   } catch {
     fail('badSnapshot');
@@ -947,8 +999,8 @@ function flush() {
   }
   pending = null;
   failure = '';
-  render(!baselineNeeded);
-  baselineNeeded = false;
+  render(!baselineNeeded && current.source.connected !== false);
+  baselineNeeded = current.source.connected === false;
 }
 function accept(data) {
   receivedAt = Date.now();
@@ -967,7 +1019,8 @@ function fail(message) {
   pending = null;
   baselineNeeded = true;
   failure = message;
-  connection();
+  if (current) render();
+  else connection();
   stopAnimation();
 }
 function disconnect() {
@@ -1043,20 +1096,21 @@ $('inspect').onclick = inspect;
 $('latest').onclick = selectedLog;
 $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);
-$('current').onclick = $('agent-focus').onclick = detail;
+$('current').onclick = $('agent-focus').onclick = () => detail();
 $('follow').onclick = () => { pinned = pinned ? null : view?.selected?.key; render(); };
 $('density').onchange = animate;
 $('close').onclick = () => modal.close();
 modal.onclose = () => {
-  // Release the history filter's captured frame when the dialog closes.
-  if (!modal.open && $('content').querySelector('.history-layout')) $('content').replaceChildren();
+  if (!modal.open) updateRosterDialog = null;
+  // Release captured records and controls when the dialog closes.
+  if (!modal.open) $('content').replaceChildren();
   animate();
 };
 $('help').onclick = () => show(tr('guide'),
   el('p',tr('intro')),
   el('p',tr('filters')),
-  el('p',tr('legend')),
-  el('p',tr('motion')),
+  el('p',tr(demo ? 'legend' : 'liveLegend')),
+  el('p',tr(demo ? 'motion' : 'liveMotion')),
   el('p',tr('callGuide')),
   el('p',tr('chartGuide')),
   el('p',tr('gridGuide')),

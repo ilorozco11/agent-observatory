@@ -26,7 +26,10 @@ test('Studio keeps live, demo and file input separate, including after a cold st
   const demo = createDemoSnapshot(NOW);
   assert.equal(assertSnapshot(demo,true).source.mode,'demo');
   assert.throws(() => Studio.parse(JSON.stringify(demo)));
-  assert.deepEqual(liveView(demo).totals.slice(0,2),[2,8]);
+  assert.throws(() => assertSnapshot(demo));
+  assert.deepEqual(liveView(demo).agents,[]);
+  const sample = liveView(demo,'',null,NOW,'',[],{demo:true});
+  assert.deepEqual(sample.totals.slice(0,2),[2,8]);
 });
 
 test('Live binds IDs to sessions, keeps zero vs missing, and filters panels and history together', () => {
@@ -40,8 +43,9 @@ test('Live binds IDs to sessions, keeps zero vs missing, and filters panels and 
     event('waiting',{sessionId:'other'}),
   ]);
   const all = liveView(s);
-  assert.equal(new Set(all.agents.map(a=>a.key)).size,2);
-  assert.deepEqual(all.totals,[2,2,1,1,1]);
+  assert.equal(new Set(all.agents.map(a=>a.key)).size,1);
+  assert.equal(all.historySessions.length,2);
+  assert.deepEqual(all.totals,[1,1,1,0,1]);
   const a = liveView(s,'local');
   assert.deepEqual(a.totals,[1,1,1,0,1]);
   assert.equal(a.selected.agent.tokens.input,120);
@@ -50,7 +54,7 @@ test('Live binds IDs to sessions, keeps zero vs missing, and filters panels and 
   assert.equal(a.selected.session.contextPercent,0);
   assert.equal(a.selected.session.costUsd,0);
   assert.equal(a.events.some(e => e.project === 'Beta'),false);
-  assert.equal(liveView(s,'other',a.selected.key).selected.session.id,'other');
+  assert.equal(liveView(s,'other',a.selected.key).selected,null);
   assert.deepEqual(liveView(s,'missing').totals,[0,0,0,0,0]);
   assert.equal(liveView(s,'local',null,NOW+90001).stale,true);
 });
@@ -67,7 +71,7 @@ test('Pinned agent beyond the 11 visual slots remains reachable and does not cha
   assert.deepEqual(initial.totals,pinned.totals);
 });
 
-test('Crowded live map keeps a running coordinator and its active children visible beside a finished selection', () => {
+test('Crowded live map keeps a running coordinator and its active children visible without a finished selection', () => {
   const events = [
     event('turn.start',{timestamp:NOW-30000}),
     event('agent.start',{agentId:'old',parentId:'main',timestamp:NOW-120000}),
@@ -76,7 +80,7 @@ test('Crowded live map keeps a running coordinator and its active children visib
     ...Array.from({length:14},(_,i)=>event('agent.end',{agentId:'done'+i,parentId:'main',timestamp:NOW-i})),
   ];
   const view = liveView(model(events));
-  assert.equal(view.agents[0].agent.id,'done0','the roster still sorts by latest event');
+  assert.equal(view.agents[0].agent.id,'right','the roster sorts only fresh running agents');
   assert.ok(view.map.includes(view.selected));
   assert.deepEqual(view.map.filter(a=>a.agent.status==='running').map(a=>a.agent.id),['right','left','main']);
   assert.equal(view.runningOutside,0);
@@ -85,8 +89,8 @@ test('Crowded live map keeps a running coordinator and its active children visib
   const pinned = liveView(model([...events,...extra]),'',view.selected.key,NOW,'',view.map);
   assert.equal(pinned.map.length,MAP_LIMIT);
   assert.equal(pinned.map.indexOf(pinned.selected),view.map.indexOf(view.selected));
-  assert.equal(pinned.runningOutside,13 - (MAP_LIMIT-1),'exclude the stale child and keep one pinned slot');
-  assert.equal(pinned.agents.length,28,'the roster is not capped by the renderer');
+  assert.equal(pinned.runningOutside,13 - MAP_LIMIT,'exclude stale and ended children');
+  assert.equal(pinned.agents.length,13,'the roster is not capped by the renderer');
 });
 
 test('One real agent has visual trails without synthetic events; motion stops when requested', () => {
@@ -113,8 +117,9 @@ test('Charts use bounded event windows, not repeated snapshots or simulated tool
     event('tool.end',{toolId:'1',timestamp:NOW-299999}),
     event('tool.error',{toolId:'2',timestamp:NOW-20000,status:'denied'}),
     event('tool.error',{toolId:'3',timestamp:NOW-10000,status:'cancelled'}),
-    event('tool.start',{toolId:'4',timestamp:NOW+10}),
-    event('model.start',{requestId:'r'}), event('waiting'),
+    event('tool.start',{toolId:'4',timestamp:NOW+10,agentId:'future'}),
+    event('turn.start',{timestamp:NOW}),
+    event('model.start',{requestId:'r'}), event('waiting',{timestamp:NOW-1}),
   ]);
   const initial = liveView(s);
   assert.deepEqual(initial.bins.map(values => values.reduce((x,y)=>x+y,0)),[0,1,1,0,1,1]);

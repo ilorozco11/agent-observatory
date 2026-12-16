@@ -32,6 +32,8 @@ export function toolSummary(name, input, cwd) {
   if (/^Task/.test(name)) return safeText(input.subject || `Task ${input.taskId || ''}`);
   return safeText(name);
 }
+export const PERMISSION_NOTICE_SUMMARY = 'Chờ cấp quyền';
+export const PERMISSION_REQUEST_PREFIX = 'Chờ quyền: ';
 const field = (value) => typeof value === 'string' && value.length ? safeText(value, 180) : undefined;
 export function normalizeHook(input, { now = Date.now() } = {}) {
   if (!input || typeof input !== 'object' || typeof input.session_id !== 'string' || !input.session_id) return [];
@@ -66,8 +68,10 @@ export function normalizeHook(input, { now = Date.now() } = {}) {
   if (hook === 'PostModelSwitch') return [make('usage', { scope: 'agent', model: field(input.to_model) })];
   if (hook === 'Notification') {
     // idle_prompt is merely a reminder after a finished turn.
-    if (['permission_prompt', 'elicitation_dialog', 'agent_needs_input', 'elicitation_url_dialog'].includes(input.notification_type))
-      return [make('waiting', { summary: input.notification_type === 'permission_prompt' ? 'Chờ cấp quyền' : 'Chờ phản hồi', status: 'waiting' })];
+    if (input.notification_type === 'permission_prompt')
+      return [make('waiting', { permissionNotice: true, summary: PERMISSION_NOTICE_SUMMARY, status: 'waiting' })];
+    if (['elicitation_dialog', 'agent_needs_input', 'elicitation_url_dialog'].includes(input.notification_type))
+      return [make('waiting', { summary: 'Chờ phản hồi', status: 'waiting' })];
     return [];
   }
   if (hook === 'TaskCompleted') return [make('task.update', { taskRecord: {
@@ -77,13 +81,16 @@ export function normalizeHook(input, { now = Date.now() } = {}) {
   if (!name) return [];
   // MCP inputs have arbitrary schemas: even file_path can contain non-file data.
   const ti = /^mcp__/.test(name) ? {} : input.tool_input || {};
-  const tool = { toolId: field(input.tool_use_id) || base.id, toolName: name,
-    summary: toolSummary(name, ti, cwd), file: safePath(ti.file_path || ti.notebook_path, cwd) };
-  if (hook === 'PermissionRequest') return [make('waiting', { ...tool, status: 'waiting', summary: `Chờ quyền: ${name}` })];
+  const toolId = field(input.tool_use_id);
+  const tool = { toolName: name, summary: toolSummary(name, ti, cwd),
+    file: safePath(ti.file_path || ti.notebook_path, cwd) };
+  // An observation's fallback ID is not a known pending call.
+  if (hook === 'PermissionRequest') return [make('waiting', { ...tool, toolId, permissionRequest: true, status: 'waiting', summary: PERMISSION_REQUEST_PREFIX + name })];
+  tool.toolId = toolId || base.id;
   if (hook === 'PermissionDenied') return [make('tool.error', { ...tool, status: 'denied', summary: `Quyền bị từ chối: ${name}` })];
   if (hook === 'PreToolUse') {
     const events = [make('tool.start', tool)];
-    if (name === 'AskUserQuestion') events.push(make('waiting', { summary: 'Chờ câu trả lời' }));
+    if (name === 'AskUserQuestion') events.push(make('waiting', { toolId, summary: 'Chờ câu trả lời' }));
     return events;
   }
   if (hook === 'PostToolUseFailure') return [make('tool.error', { ...tool, status: input.is_interrupt ? 'cancelled' : 'error', durationMs: input.duration_ms, summary: input.is_interrupt ? 'Tool bị ngắt' : tool.summary })];

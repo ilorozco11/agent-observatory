@@ -8,7 +8,7 @@ const now = Date.parse('2026-12-15T08:00:00Z');
 const key = (session,agent) => JSON.stringify([session,agent]);
 const event = (id,type,agentId,offset,extra={}) =>
   ({id,type,agentId,timestamp:now+offset,sessionId:'a',...extra});
-const initial = [event('s','session.start','main',-500),
+const initial = [event('s','session.start','main',-500),event('turn','turn.start','main',-499),
   event('one','agent.start','one',-490,{name:'Builder',parentId:'main'}),
   event('two','agent.start','two',-480,{name:'Builder',parentId:'main'}),
   event('s','session.start','main',-470,{sessionId:'b'}),
@@ -52,9 +52,11 @@ test('Coalescing, repeated writes and late starts respect each exact request and
   assert.deepEqual(beams(view([end]),view([end,{...end,id:'another'}])),[]);
   const read = event('t','tool.start','one',-20,{toolId:'first',toolName:'Read'});
   const denied = event('u','tool.error','one',-19,{toolId:'first',status:'denied'});
-  assert.equal(beams(view([end]),view([end,read,denied]))[0].roundTrip,true,'separate model and tool namespaces');
-  assert.equal(beams(view(),view([read,{...denied,toolId:'other'}]))[0].roundTrip,false);
-  const next = view([read,denied,begin,end]);
+  const resumed = event('a4','turn.start','one',-1);
+  assert.deepEqual(beams(view([end]),view([end,read,denied])),[],'agent in error leaves Live');
+  assert.equal(beams(view([end]),view([end,read,denied,resumed]))[0].roundTrip,true,'separate model and tool namespaces');
+  assert.equal(beams(view(),view([read,{...denied,toolId:'other'},resumed]))[0].roundTrip,false);
+  const next = view([read,denied,begin,end,resumed]);
   assert.deepEqual(next.bins.map(b=>b.at(-1)),[1,0,1,3,0,1],'ends never double the start counters');
 });
 

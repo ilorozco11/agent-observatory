@@ -3,7 +3,7 @@
  * No clock-based success/failure inference and no usage extrapolation.
  */
 
-import { safeText } from './ingest.mjs';
+import { PERMISSION_NOTICE_SUMMARY, PERMISSION_REQUEST_PREFIX, safeText } from './ingest.mjs';
 
 const EVENT_TYPES = new Set([
   'session.start', 'session.end', 'turn.start', 'turn.end',
@@ -122,6 +122,13 @@ function eventView(event, agentId, at) {
     title: text(event.title, 180) || titles[event.type],
     detail: text(event.summary || event.task || event.taskRecord?.subject, 600), status,
     ...(event.type.startsWith('tool.') ? {toolId: observedToolId(event)} : {}),
+    ...(event.type === 'waiting' && event.toolId ? {toolId:safeText(event.toolId,180)} : {}),
+    // Older journals normalized this notification to a fixed summary.
+    ...(event.type === 'waiting' && !event.toolId &&
+      (event.permissionNotice === true || event.summary === PERMISSION_NOTICE_SUMMARY) ? {permissionNotice:true} : {}),
+    ...(event.type === 'waiting' && event.toolId &&
+      (event.permissionRequest === true || typeof event.summary === 'string' &&
+        event.summary.startsWith(PERMISSION_REQUEST_PREFIX)) ? {permissionRequest:true} : {}),
     ...(event.type === 'model.start' || event.type === 'model.end'
       ? {requestId: safeText(event.requestId, 180)} : {}),
   };
