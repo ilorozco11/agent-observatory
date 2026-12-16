@@ -49,7 +49,7 @@ test('Blocked storage, unknown journal warnings and source strings do not break 
   const {i18n,set} = page({get localStorage() { throw new Error('Blocked'); }});
   const now = Date.now();
   const snapshot = reduceEvents([{id:'s',type:'session.start',sessionId:'test',name:'Công cụ',
-    project:'Tạm dừng',model:'Đang chạy',timestamp:now}],{now});
+    project:'Tạm dừng',model:'Đang chạy',timestamp:now},{type:'turn.start',sessionId:'test',timestamp:now}],{now});
   const before = JSON.stringify(snapshot);
   const original = liveView(snapshot);
   set('en');

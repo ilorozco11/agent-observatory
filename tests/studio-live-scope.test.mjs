@@ -23,12 +23,12 @@ test('Studio scopes sessions, history, totals and charts only to a measured dire
   assert.ok(projects.every(g => !g.label.includes('~/')));
   const left = projects.find(g => g.sessions.length === 2).key;
   const initial = liveView(frame,'',null,now,left);
-  assert.deepEqual(initial.totals, [2,2,1,1,1]);
-  assert.deepEqual(new Set(initial.events.map(e => e.sessionId)),new Set(['a','b']));
-  assert.deepEqual(initial.bins.map(values => values.reduce((x,y)=>x+y,0)),[1,0,0,0,1,0]);
-  assert.equal(initial.signal,4);
+  assert.deepEqual(initial.totals, [1,1,1,0,1]);
+  assert.deepEqual(new Set(initial.events.map(e => e.sessionId)),new Set(['a']));
+  assert.deepEqual(initial.bins.map(values => values.reduce((x,y)=>x+y,0)),[1,0,0,0,0,0]);
+  assert.equal(initial.signal,0);
   assert.equal(liveView(frame,'',JSON.stringify(['a','main']),now,left).signal,0);
-  assert.equal(liveView(frame,'b',null,now,left).events.length,2);
+  assert.equal(liveView(frame,'b',null,now,left).events.length,0);
   assert.equal(liveView(frame,'c',null,now,left).selected,null);
   assert.deepEqual(projectSessions(frame,'missing'),[]);
   assert.equal(liveView(frame,'',null,now,'missing').events.length,0);
@@ -46,7 +46,7 @@ test('Studio keeps stale, future or other-session events from activating the sel
   assert.equal(liveView(frame,'',picked,now).signal,-1);
   assert.equal(liveView(frame,'',picked,now+1).signal,0);
   assert.equal(liveView(frame,'',picked,now+300001).signal,-1);
-  assert.equal(liveView(frame,'b',null,now).signal,4);
+  assert.equal(liveView(frame,'b',null,now).signal,-1);
   assert.equal(liveView(reduceEvents([],{now})).signal,-1);
 });
 
@@ -97,7 +97,7 @@ test('Studio derives outstanding prerequisites from the same session, without gu
 });
 
 test('Constellation coalesces peer activity, follows the last actual handoff, and skips unrelated sessions', () => {
-  const base = [start('a','~/one'), start('b','~/two')];
+  const base = [start('a','~/one'), start('b','~/two'),{type:'turn.start',sessionId:'b',timestamp:now-900}];
   const before = liveView(reduceEvents(base,{now}));
   const entry = (type,sessionId,agentId,parentId,offset) =>
     ({type,sessionId,agentId,parentId,timestamp:now-offset});
@@ -117,15 +117,16 @@ test('Constellation coalesces peer activity, follows the last actual handoff, an
   const fresh = freshEvents(before,view);
   const bursts = constellationSignals(fresh,view.map);
   const key = (session,id) => JSON.stringify([session,id]);
-  assert.equal(bursts.size,4);
-  assert.deepEqual(bursts.get(key('a','worker')), {at:now-23,parent:key('a','main'),returning:true});
+  assert.equal(bursts.size,3);
+  assert.equal(bursts.has(key('a','worker')),false,'stopped child and its return path leave Live together');
   assert.deepEqual(bursts.get(key('b','worker')), {at:now-25,parent:key('b','main'),returning:false});
   assert.equal(bursts.get(key('b','other')).parent,undefined);
   assert.equal(bursts.get(key('a','stranger')).parent,undefined);
-  const worker = view.map.find(n => n.key === key('a','worker'));
-  assert.deepEqual([...constellationSignals(fresh,[worker]).values()],[{at:now-23}]);
+  const worker = view.map.find(n => n.key === key('b','worker'));
+  assert.deepEqual([...constellationSignals(fresh,[worker]).values()],[{at:now-25}]);
   assert.equal(constellationSignals(fresh,[{...worker,stale:true}]).size,0);
-  assert.equal(motionState({selected:view.selected,now}).flash,0);
+  assert.ok(motionState({selected:view.selected,now}).flash > 0,'most recent visible peer can flash');
+  assert.equal(motionState({selected:view.selected,now:now-1000}).flash,0,'no future flash');
   assert.equal(constellationSignals(freshEvents(view,view),view.map).size,0);
 });
 
@@ -144,6 +145,6 @@ test('Studio pins the same orbit after two equally named agents reorder in the s
   assert.equal(next.map[1].agent.toolCalls,1);
   assert.equal(next.selected.agent.toolCalls,0);
   const scoped = liveView(reduceEvents(records,{now}),'api',null,now,'',next.map);
-  assert.deepEqual(scoped.map.map(a=>a.agent.id),['A','main']);
+  assert.deepEqual(scoped.map.map(a=>a.agent.id),['A']);
   assert.ok(scoped.map.every(item=>item.session.id==='api'));
 });

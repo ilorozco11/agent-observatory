@@ -19,7 +19,7 @@ test('outcome tiles cap at 24 recent real calls and link exact same-agent IDs', 
     call('tool.error','read-38',54,{status:'denied'}),
     call('tool.start','read-39',52,{sessionId:'two',summary:'Other session'}),
     call('tool.end','read-39',53,{sessionId:'two',summary:'Other session'}),
-  ]);
+  ],{now:now+55});
   const first = liveView(snapshot,'one'), second = liveView(snapshot,'two');
   const slots = toolOutcomes(first.selected), other = toolOutcomes(second.selected);
   assert.equal(slots.length,OUTCOME_LIMIT);
@@ -44,7 +44,8 @@ test('interruption without outcome remains unknown and missing hook ID cannot me
     event('turn.end','stop',2,{status:'cancelled'}),
     event('tool.end','fallback-3',3,{toolName:'Read'}),
   ]);
-  const slots = toolOutcomes(liveView(snapshot,'one').selected);
+  const [session] = snapshot.sessions;
+  const slots = toolOutcomes({session,agent:session.agents[0]});
   assert.equal(slots.length,3);
   assert.deepEqual(slots.map(x => x.tool.status),['success','unknown','unknown']);
   for (const item of slots) assert.deepEqual(toolEvidence(item).map(e => e.id),[item.tool.id]);

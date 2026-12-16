@@ -20,7 +20,7 @@ test('History keeps the parent scope separate across repeated IDs, agent filters
   const journal = [...session('A',110,0), ...session('B',225,0.25)];
   const frame = reduceEvents(journal.concat(journal));
   const original = JSON.stringify(frame);
-  const entries = retainedHistory(liveView(frame).sessions,'  reviewer ',true);
+  const entries = retainedHistory(liveView(frame).historySessions,'  reviewer ',true);
   assert.equal(entries.length,2);
   for (const {session:s,agents} of entries) {
     assert.deepEqual(agents.map(a=>a.id),['child']);
@@ -31,7 +31,7 @@ test('History keeps the parent scope separate across repeated IDs, agent filters
     assert.equal(s.tokens.input,5000);
     assert.equal(s.costUsd,s.id === 'A' ? 0 : 0.25);
   }
-  assert.deepEqual(retainedHistory(liveView(frame,'B').sessions,'m2',true),entries.filter(e=>e.session.id==='B'));
+  assert.deepEqual(retainedHistory(liveView(frame,'B').historySessions,'m2',true),entries.filter(e=>e.session.id==='B'));
   assert.deepEqual(retainedHistory(frame.sessions,'no such model'),[]);
   assert.deepEqual(retainedHistory(frame.sessions,'main',true),[]);
   assert.deepEqual(retainedHistory(frame.sessions,'test').map(e=>e.agents.length),[2,2]);

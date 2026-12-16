@@ -35,7 +35,7 @@ export function createStudioClock(locale = 'vi-VN') {
 export function assertSnapshot(snapshot, demoRequested = false) {
   if (snapshot?.schemaVersion !== 1 || !Number.isFinite(Date.parse(snapshot.generatedAt)) ||
       !['demo', 'live'].includes(snapshot.source?.mode) || !Array.isArray(snapshot.sessions) ||
-      (demoRequested && snapshot.source.mode !== 'demo') ||
+      (snapshot.source.mode === 'demo') !== demoRequested ||
       !snapshot.sessions.every(s => typeof s.id === 'string' && Array.isArray(s.agents)
         && Array.isArray(s.events) && Array.isArray(s.tasks))) {
     throw new TypeError('Snapshot không hợp lệ.');
@@ -87,17 +87,14 @@ export function eventSeries(events, now) {
 }
 
 const indices = new WeakMap();
-function recent(snapshot, sessions) {
+function recent(snapshot) {
   if (!indices.has(snapshot)) {
     const events = snapshot.sessions.flatMap(s => s.events.map(e => ({
       ...e, project:s.project, sessionId:s.id, at:Date.parse(e.timestamp),
     }))).sort((a,b) => b.at - a.at);
     indices.set(snapshot, events);
   }
-  const all = indices.get(snapshot);
-  if (sessions.length === snapshot.sessions.length) return all;
-  const ids = new Set(sessions.map(s => s.id));
-  return all.filter(e => ids.has(e.sessionId));
+  return indices.get(snapshot);
 }
 
 // A collector may report identical project names for unrelated directories.
@@ -157,48 +154,107 @@ function stableSlots(visible, previous) {
   return slots.map(item => item ?? free.next().value);
 }
 
-export function liveView(snapshot, sessionId = '', pinned = null, now = Date.parse(snapshot.generatedAt), projectKey = '', previousMap = []) {
-  const sessions = projectSessions(snapshot, projectKey).filter(s => !sessionId || s.id === sessionId);
+// Running is a per-agent fact. A waiting sibling can determine the session
+// status; a parent can finish before its child. Keep a separate projection
+// rather than mutate the collector snapshot needed by History and Review.
+function runningFrame(snapshot, now, disconnected) {
+  const sessions = [];
+  const ttl = snapshot.source.staleAfterMs ?? 90_000;
+  let stale = false, expires = Infinity;
+  if (!disconnected) for (const session of snapshot.sessions) {
+    if (session.endedAt || session.status === 'completed') continue;
+    const running = [];
+    for (const agent of session.agents) {
+      if (agent.endedAt || agent.status !== 'running') continue;
+      // Metadata and cumulative billing readings are not proof of work.
+      // Do not light an old agent if the ring contains only passive updates.
+      const records = agent.events ?? [];
+      const activity = records.length
+        ? records.find(e => !['usage','agent.metadata','task.update'].includes(e.type))?.timestamp
+        : agent.lastEventAt;
+      // A delayed tool result can flip the raw status back to running
+      // after Stop. Require new work, not just a result after a boundary.
+      const boundary = records.find(e => ['turn.start','agent.start','tool.start',
+        'turn.end','agent.end','session.end','waiting'].includes(e.type));
+      if (boundary?.type.endsWith('.end')) continue;
+      if (boundary?.type === 'waiting') {
+        const id = boundary.toolId;
+        const resolved = id && !id.includes('[redacted]') && records.slice(0,records.indexOf(boundary))
+          .some(e => e.type === 'tool.end' && e.toolId === id && e.status === 'success');
+        if (!resolved) continue;
+      }
+      const at = Date.parse(activity);
+      if (!Number.isFinite(at) || at > now || now - at > ttl) {
+        stale = true;
+        continue;
+      }
+      expires = Math.min(expires, at + ttl + 1);
+      running.push({...agent, lastEventAt:activity});
+    }
+    if (!running.length) continue;
+    const ids = new Set(running.map(a => a.id));
+    for (const agent of running) if (!ids.has(agent.parentId)) agent.parentId = null;
+    const tasks = session.tasks.filter(t => t.status === 'in_progress' && (!t.owner || ids.has(t.owner)));
+    const visible = {...session, status:'running', agents:running, tasks,
+      events:session.events.filter(e => ids.has(e.agentId))};
+    // Resolve prerequisites against the complete task set first. A hidden
+    // completed prerequisite isn't an unknown blocker.
+    taskSources.set(visible,session);
+    sessions.push(visible);
+  }
+  return {sessions, stale:stale && !sessions.length, expires};
+}
+
+// Remember prior evidence even while a peer was filtered out. Otherwise a
+// quick wait → resume or automatic scope reset can replay old activity.
+const taskSources = new WeakMap();
+const observations = new WeakMap();
+export const previousEvents = view => observations.get(view) ?? view.events;
+
+export function liveView(snapshot, sessionId = '', pinned = null, now = Date.parse(snapshot.generatedAt),
+  projectKey = '', previousMap = [], {demo = false, disconnected = false, followScope = false} = {}) {
+  const sample = snapshot.source.mode === 'demo';
+  const offline = disconnected || snapshot.source.connected === false || sample !== demo;
+  const frame = sample && !offline ? snapshot : runningFrame(snapshot, now, offline);
+  if (followScope) {
+    if (projectKey && !projectSessions(frame,projectKey).length) projectKey = '';
+    if (sessionId && !projectSessions(frame,projectKey).some(s => s.id === sessionId)) sessionId = '';
+  }
+  const scoped = data => projectSessions(data,projectKey).filter(s => !sessionId || s.id === sessionId);
+  const sessions = scoped(frame);
+  const historySessions = sample === demo ? scoped(snapshot) : [];
   const agents = sessions.flatMap(session => session.agents.map(agent => ({
-    key: JSON.stringify([session.id, agent.id]), session, agent,
-    stale: snapshot.source.mode === 'live' && !agent.endedAt &&
-      age(agent.lastEventAt, now) > (snapshot.source.staleAfterMs ?? 90_000),
+    key: JSON.stringify([session.id, agent.id]), session, agent, stale:false,
   })));
   agents.sort((a, b) => Date.parse(b.agent.lastEventAt) - Date.parse(a.agent.lastEventAt)
     || a.key.localeCompare(b.key));
-  const events = recent(snapshot,sessions);
+  const allEvents = offline ? [] : recent(snapshot);
+  const included = new Map(sessions.map(s => [s.id,new Set(s.agents.map(a => a.id))]));
+  const events = allEvents.filter(e => demo ? included.has(e.sessionId) : included.get(e.sessionId)?.has(e.agentId));
   const selected = agents.find(a => a.key === pinned) ?? agents[0] ?? null;
-  // Keep roster order and stable slots. On crowded maps, a burst of completed
-  // children should not evict their still-running parent or active siblings.
-  const running = a => !a.stale && !a.agent.endedAt && a.agent.status === 'running';
-  const active = agents.filter(running);
-  const visible = agents.length <= MAP_LIMIT ? agents.slice() : active.slice(0,MAP_LIMIT);
-  if (agents.length > MAP_LIMIT) {
-    for (const item of agents) {
-      if (visible.length === MAP_LIMIT) break;
-      if (!running(item)) visible.push(item);
-    }
-  }
+  const visible = agents.slice(0,MAP_LIMIT);
   if (selected && !visible.includes(selected)) visible[MAP_LIMIT - 1] = selected;
-  const runningOutside = active.length - visible.filter(running).length;
   const map = stableSlots(visible, previousMap);
   const count = status => agents.filter(a => !a.agent.endedAt && a.agent.status === status).length;
-  const totals = [sessions.length, agents.length, count('running'), count('waiting'),
-    agents.reduce((sum, a) => sum + a.agent.toolCalls, 0)];
-  const newest = sessions.reduce((max, s) => Math.max(max, Date.parse(s.lastEventAt)), 0);
-  return {
-    now, sessions, agents, selected, map, runningOutside, totals, events, bins: eventSeries(events, now),
-    signal:activeSignal(events, selected, now),
-    stale: snapshot.source.mode === 'live' && sessions.length > 0 &&
-      now - newest > (snapshot.source.staleAfterMs ?? 90_000),
+  const runningOutside = agents.length - map.length;
+  const calls = agents.reduce((sum, a) => sum + a.agent.toolCalls, 0);
+  const totals = sample && demo
+    ? [sessions.length, agents.length, count('running'), count('waiting'), calls]
+    : [sessions.length, agents.length, map.length, runningOutside, calls];
+  const view = {
+    now, frame, projectKey, sessionId, historySessions, sessions, agents, selected, map,
+    runningOutside, totals, events, bins:eventSeries(events,now),
+    signal:activeSignal(events, selected, now), stale:!!frame.stale, offline,
   };
+  observations.set(view,allEvents);
+  return view;
 }
 
 // blockedBy records are additive. Keep the source untouched, resolving only
 // explicitly completed prerequisites in THIS session. Missing is not done.
 export function taskDependencies(session) {
   const tasks = session?.tasks ?? [];
-  const byId = new Map(tasks.map(task => [task.id,task]));
+  const byId = new Map((taskSources.get(session)?.tasks ?? tasks).map(task => [task.id,task]));
   return tasks.map(task => {
     const waiting = [], unknown = [];
     if (task.status !== 'completed') {
@@ -296,7 +352,7 @@ export function freshEvents(before, after) {
   if (!before || !after || before.events === after.events) return [];
   const key = e => JSON.stringify([e.sessionId, e.id]);
   const known = new Set();
-  for (const e of before.events) {
+  for (const e of previousEvents(before)) {
     if (after.now - e.at >= 6000) break;
     known.add(key(e));
   }

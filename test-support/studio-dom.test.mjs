@@ -77,7 +77,11 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   assert.equal(nodes.empty.hidden,false);
   assert.equal(nodes['node-layer'].children.length,0);
   const now = Date.now();
-  const real = reduceEvents([{type:'session.start',sessionId:'s',project:'Example',timestamp:now,name:'<tag> test'}]);
+  const start = {type:'session.start',sessionId:'s',project:'Example',timestamp:now-2,name:'<tag> test'};
+  const turn = {type:'turn.start',sessionId:'s',timestamp:now};
+  emit(reduceEvents([start])); step();
+  assert.equal(nodes['node-layer'].children.length,0,'idle is not live');
+  const real = reduceEvents([start, turn]);
   emit(real); step();
   assert.equal(nodes.source.textContent,'Trực tiếp');
   assert.equal(nodes['node-layer'].children.length,1);
@@ -88,11 +92,13 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   assert.equal(nodes.graphs.children[0].lastElementChild.firstElementChild,first);
   assert.equal(flashes,1);
   const frameWithTools = reduceEvents([
-    {type:'session.start',sessionId:'s',project:'Example',timestamp:now,name:'<tag> test'},
-    {type:'tool.start',id:'first',toolId:'r1',toolName:'Read',agentId:'main',sessionId:'s',timestamp:now,summary:'first-file'},
-    {type:'tool.start',id:'second',toolId:'r2',toolName:'Read',agentId:'main',sessionId:'s',timestamp:now,summary:'second-file'},
-    {type:'tool.error',id:'denied',toolId:'r1',toolName:'Read',agentId:'main',sessionId:'s',timestamp:now,status:'denied'},
+    start,
+    {type:'tool.start',id:'first',toolId:'r1',toolName:'Read',agentId:'main',sessionId:'s',timestamp:now-1,summary:'first-file'},
+    {type:'tool.start',id:'second',toolId:'r2',toolName:'Read',agentId:'main',sessionId:'s',timestamp:now-1,summary:'second-file'},
+    {type:'tool.error',id:'denied',toolId:'r1',toolName:'Read',agentId:'main',sessionId:'s',timestamp:now-1,status:'denied'},
+    turn,
   ]);
+
   const original = JSON.stringify(frameWithTools);
   messages.snapshot({data:frameWithTools}); step();
   assert.equal(nodes['tool-grid'].children.length,2);
@@ -146,8 +152,8 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   nodes.pause.onclick();
   emit(real); step();
   assert.equal(flashes,2);
-  const push = (id,type = 'waiting') => {
-    emit(reduceEvents([{id,type,sessionId:'s',timestamp:now}]));
+  const push = (id,type = 'turn.start', name = 'Worker') => {
+    emit(reduceEvents([{id,type,sessionId:'s',timestamp:now,name}]));
     step();
   };
   const marker = nodes['node-layer'].children[0];
@@ -158,41 +164,63 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   assert.equal(document.activeElement,marker,'a roster update must not steal map focus');
   const row = nodes.roster.firstElementChild;
   row.focus();
-  assert.equal(marker.dataset.state,'waiting');
-  assert.equal(marker.dataset.glyph,'Ⅱ');
   document.hidden=true; actions.visibilitychange();
-  push('hidden','tool.error');
+  push('hidden','turn.start','Renamed');
   document.hidden=false; actions.visibilitychange();
   assert.notEqual(nodes.roster.firstElementChild,row);
   assert.equal(document.activeElement,nodes.roster.firstElementChild,'preserve focus within a rebuilt roster');
-  assert.equal(marker.dataset.state,'error');
-  assert.equal(marker.dataset.glyph,'!');
   nodes.refresh.onclick();
   push('reconnected');
   messages['source-error']({});
+  assert.equal(nodes['node-layer'].children.length,0);
+  assert.deepEqual(counters(),Array(5).fill('—'));
+  assert.equal(nodes.history.disabled,false);
   push('recovered');
   assert.equal(flashes,2,'no buffered or recovery effects');
-  push('new','turn.start');
+  push('new');
   assert.equal(flashes,3,'subsequent new event is live');
-  assert.equal(marker.dataset.state,'running');
-  assert.equal(marker.dataset.ended,'false');
-  emit(reduceEvents([{type:'agent.end',status:'error',sessionId:'s',agentId:'main',timestamp:now}]));
-  step();
-  assert.equal(marker.dataset.state,'error','ending with an error keeps the failure visible');
-  assert.equal(marker.dataset.glyph,'!');
-  assert.equal(marker.dataset.ended,'true','finished tracks dim even when the outcome was an error');
+  assert.equal(nodes['node-layer'].firstElementChild.dataset.state,'running');
+  nodes.follow.onclick();
+  assert.equal(nodes.follow['aria-pressed'],'false');
+  push('prompt','waiting');
+  assert.equal(nodes['node-layer'].children.length,0);
+  assert.equal(nodes.follow['aria-pressed'],'true');
+  assert.equal(nodes.inspect.disabled,false);
+  nodes.inspect.onclick();
+  nodes.content.children[3].children[0].onclick();
+  assert.equal(nodes['modal-title'].textContent,'Worker');
+  nodes.close.onclick();
+  push('failure','tool.error');
+  assert.equal(nodes['node-layer'].children.length,0);
+  push('newer');
+  nodes.kpis.children[1].onclick();
+  assert.equal(nodes.content.children[1].children.length,1);
+  push('done','agent.end');
+  assert.equal(nodes.content.children[1].children.length,0,'open running roster updates in place');
+  push('restart');
+  assert.equal(nodes.content.children[1].children.length,1);
+  nodes.close.onclick();
   nodes.pause.onclick();
   assert.equal(document.documentElement.lang,'vi');
   assert.equal(nodes.language.value,'vi');
-  emit(reduceEvents([])); step();
-  assert.equal(nodes['node-layer'].children.length,1);
+  emit(reduceEvents([{type:'agent.end',status:'error',sessionId:'s',agentId:'main',timestamp:now}]));
+  step();
+  assert.equal(nodes['node-layer'].children.length,1,'paused snapshot remains frozen');
   assert.equal(frames.size,0);
   nodes.pause.onclick();
-  assert.equal(nodes['node-layer'].children.length,0);
+  assert.equal(nodes['node-layer'].children.length,0,'ended agent vanishes on resume');
+  assert.equal(nodes['focus-name'].textContent,'');
+  assert.equal(nodes.history.disabled,false);
   document.hidden=true; actions.visibilitychange();
   emit(real); emit(createDemoSnapshot(now)); step();
   assert.equal(nodes['node-layer'].children.length,0);
   document.hidden=false; actions.visibilitychange();
+  assert.equal(nodes['node-layer'].children.length,0,'no sample agents on the live route');
+  assert.match(nodes.notice.textContent,/--demo/);
+  location.search = '?demo=1';
+  await import('../plugin/web/studio/live.mjs?explicit-demo');
+  assert.equal(endpoint,'/api/events?demo=1');
+  emit(createDemoSnapshot(now)); step();
   assert.equal(nodes['node-layer'].children.length,8);
   assert.equal(nodes.source.textContent,'Dữ liệu mẫu');
   panels.events.onclick();
@@ -211,9 +239,9 @@ test('Studio DOM entry projects real-shaped frames, pauses, resumes, shows disco
   assert.equal(nodes.source.textContent,'Disconnected');
   assert.match(nodes.notice.textContent,/collector could not read the data/);
   assert.match(nodes.notice.textContent,/Retrying/);
-  assert.equal(nodes.scope.value,'demo-web-session');
+  assert.equal(nodes.scope.value,'');
   assert.equal(nodes.density.value,'off');
-  assert.equal(nodes['node-layer'].children.length,4);
+  assert.equal(nodes['node-layer'].children.length,0);
 });
 
 test('Orbit lights all concurrent live tracks, caches them across selection and dims only ended agents', async () => {

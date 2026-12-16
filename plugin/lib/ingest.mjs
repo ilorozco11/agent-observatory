@@ -83,7 +83,7 @@ export function normalizeHook(input, { now = Date.now() } = {}) {
   if (hook === 'PermissionDenied') return [make('tool.error', { ...tool, status: 'denied', summary: `Quyền bị từ chối: ${name}` })];
   if (hook === 'PreToolUse') {
     const events = [make('tool.start', tool)];
-    if (name === 'AskUserQuestion') events.push(make('waiting', { summary: 'Chờ câu trả lời' }));
+    if (name === 'AskUserQuestion') events.push(make('waiting', { toolId: tool.toolId, summary: 'Chờ câu trả lời' }));
     return events;
   }
   if (hook === 'PostToolUseFailure') return [make('tool.error', { ...tool, status: input.is_interrupt ? 'cancelled' : 'error', durationMs: input.duration_ms, summary: input.is_interrupt ? 'Tool bị ngắt' : tool.summary })];
