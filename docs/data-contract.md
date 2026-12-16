@@ -43,7 +43,7 @@ Timestamps are ISO 8601 strings in UTC. Display them in the viewer's local time 
 | Agent | `id`, `parentId`, `name`, `type`, `task`, lifecycle timestamps and status, `model`, usage, `toolCalls`, `errors`, `files`, `tools`, `events`, and `modelActivity`. |
 | Task | `id`, `subject`, `status`, `owner`, `blockedBy`. Deleted tasks are omitted; a missing dependency is not proof of completion. |
 | Tool | `id`, `name`, `status`, `startedAt`, `endedAt`, `durationMs`, `summary`. An unmatched result can have no start. |
-| Event | `id`, `type`, `timestamp`, `agentId`, `title`, `detail`, `status`, and a sanitized `toolId` or `requestId` for tool or model events when available. The visualizer compares these IDs only within the same session, agent, and call type. Session-level usage has no agent ID. |
+| Event | `id`, `type`, `timestamp`, `agentId`, `title`, `detail`, `status`, and a sanitized `toolId` or `requestId` for tool or model events when available. Waiting events carry `toolId` only when the hook provides a tool identifier; an identified permission wait is marked `permissionRequest: true` and an identifier-free permission notification is marked `permissionNotice: true`. The visualizer compares these IDs only within the same session, agent, and call type. Session-level usage has no agent ID. |
 
 Treat each snapshot as a replacement, not a sequence of increments. The [reducer](../plugin/lib/model.mjs) deduplicates event IDs within each session and processes observations in timestamp order. Events appear newest first. A session's event history and an agent's event history can contain the same observation. Do not count it twice.
 
@@ -56,6 +56,8 @@ Treat each snapshot as a replacement, not a sequence of increments. The [reducer
 ## Tool identity and outcomes
 
 Match `event.toolId` to `agent.tools[].id` within the same session and agent. When Claude Code provides `tool_use_id`, the [collector](../plugin/lib/ingest.mjs) uses it. Otherwise it creates a separate identifier for each observation. If an older normalized record has no tool identifier, the reducer falls back to the event ID. This keeps the observation linked to its own tool record without inventing a start–finish pair.
+
+In Studio Live, a permission notification does not discard an earlier still-pending tool identity for the same agent. Only a later success for that exact tool can restore visibility without a new turn or tool start. An unidentified wait remains a wait; a tool name, timestamp, or another agent's result cannot resolve it.
 
 Tool statuses are `running`, `success`, `error`, `denied`, `cancelled`, and `unknown`. The error counter includes errors and denials, not cancellations. A turn interruption can leave a tool outcome unknown; a late result may resolve that call without reopening the turn. Tool success describes the tool response, not a test verdict.
 

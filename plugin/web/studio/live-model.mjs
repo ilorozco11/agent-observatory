@@ -154,6 +154,39 @@ function stableSlots(visible, previous) {
   return slots.map(item => item ?? free.next().value);
 }
 
+const runBoundaries = new Set(['session.start','turn.start','agent.start','tool.start',
+  'turn.end','agent.end','session.end','waiting']);
+const isPermissionNotice = event => event.type === 'waiting' && event.permissionNotice === true && !event.toolId;
+
+function waitResolved(records, latest) {
+  // Some runtimes send an ID-less permission notice after the identified
+  // wait. It can refer to the nearest still-pending tool permission request for this agent,
+  // but an anonymous input wait or lifecycle boundary breaks that chain.
+  const fromNotice = isPermissionNotice(records[latest]);
+  const candidate = fromNotice
+    ? records.findIndex((event,i) => i > latest && runBoundaries.has(event.type) && !isPermissionNotice(event))
+    : latest;
+  const wait = records[candidate];
+  const id = wait?.toolId;
+  if (wait?.type !== 'waiting' || !id || id.includes('[redacted]') ||
+      (fromNotice && !wait.permissionRequest)) return false;
+
+  // At equal timestamps, event-ID order cannot tell different waits apart.
+  for (let i = candidate+1; i < records.length && records[i].timestamp === wait.timestamp; i++) {
+    const event = records[i];
+    if (event.type === 'waiting' && !isPermissionNotice(event) && event.toolId !== id) return false;
+  }
+  let result;
+  for (let i = 0; i < candidate; i++) {
+    const event = records[i];
+    if (event.toolId !== id || (event.type !== 'tool.end' && event.type !== 'tool.error')) continue;
+    // A call that already settled before the notice cannot resolve it.
+    if (i > latest) return false;
+    result ??= event;
+  }
+  return result?.type === 'tool.end' && result.status === 'success';
+}
+
 // Running is a per-agent fact. A waiting sibling can determine the session
 // status; a parent can finish before its child. Keep a separate projection
 // rather than mutate the collector snapshot needed by History and Review.
@@ -174,15 +207,10 @@ function runningFrame(snapshot, now, disconnected) {
         : agent.lastEventAt;
       // A delayed tool result can flip the raw status back to running
       // after Stop. Require new work, not just a result after a boundary.
-      const boundary = records.find(e => ['turn.start','agent.start','tool.start',
-        'turn.end','agent.end','session.end','waiting'].includes(e.type));
-      if (boundary?.type.endsWith('.end')) continue;
-      if (boundary?.type === 'waiting') {
-        const id = boundary.toolId;
-        const resolved = id && !id.includes('[redacted]') && records.slice(0,records.indexOf(boundary))
-          .some(e => e.type === 'tool.end' && e.toolId === id && e.status === 'success');
-        if (!resolved) continue;
-      }
+      const boundary = records.findIndex(e => runBoundaries.has(e.type));
+      const type = records[boundary]?.type;
+      if (type === 'session.start' || type?.endsWith('.end')) continue;
+      if (type === 'waiting' && !waitResolved(records,boundary)) continue;
       const at = Date.parse(activity);
       if (!Number.isFinite(at) || at > now || now - at > ttl) {
         stale = true;

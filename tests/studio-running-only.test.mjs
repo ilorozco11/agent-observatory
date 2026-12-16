@@ -58,6 +58,53 @@ test('only a matching tool completion resolves a wait, without replaying prior b
   }
 });
 
+test('permission notifications do not hide a peer after the exact pending tool succeeds', () => {
+  const hook = (hook_event_name, offset, fields = {}) => normalizeHook({
+    hook_event_name, session_id:'A', tool_name:'Read', ...fields,
+  },{now:now+offset});
+  const notice = (offset, notification_type = 'permission_prompt') =>
+    hook('Notification',offset,{notification_type});
+  const result = (offset, tool_use_id = 'x', session_id = 'A', agent_id = 'main') =>
+    hook('PostToolUse',offset,{tool_use_id,session_id,agent_id});
+  const waiting = [ev('turn.start',-8000), ...hook('PermissionRequest',-7000,{tool_use_id:'x'})];
+  const legacyNotice = [ev('waiting',-1100,{summary:'Chờ cấp quyền'})];
+  const notifications = [...legacyNotice,...notice(-1000),...notice(-900)];
+  const prompted = [...waiting,...notifications];
+  const unrelated = result(-400,'different');
+  const before = live([...prompted,...unrelated]);
+  assert.equal(before.agents.length,0);
+  const after = live([...prompted,...unrelated,...result(-200)]);
+  assert.equal(after.agents.length,1);
+  assert.deepEqual(freshEvents(before,after).map(e => e.toolId),['x']);
+  assert.equal(live([...waiting,...legacyNotice,...result(-200)]).agents.length,1);
+  const legacy = [waiting[0],ev('waiting',-7000,{toolId:'x',summary:'Chờ quyền: Read'})];
+  assert.equal(live([...legacy,...legacyNotice,...result(-200)]).agents.length,1);
+  const question = hook('PreToolUse',-7000,{tool_name:'AskUserQuestion',tool_use_id:'x'});
+  assert.equal(live([waiting[0],...question,...notifications,...result(-200)]).agents.length,0);
+  assert.equal(live([...prompted,...notice(-350,'elicitation_dialog'),...result(-200)]).agents.length,0);
+  assert.equal(live([...waiting,...notice(-1200,'agent_needs_input'),...notifications,...result(-200)]).agents.length,0);
+  const tiedInput = ev('waiting',-7000,{id:'00-input',summary:'Chờ phản hồi'});
+  assert.equal(live([...waiting,tiedInput,...notifications,...result(-200)]).agents.length,0);
+  assert.equal(live([...waiting,...result(-3000),...notifications,...result(-200)]).agents.length,0);
+  assert.equal(live([...waiting,...hook('PermissionDenied',-3000,{tool_use_id:'x'}),
+    ...notifications,...result(-200)]).agents.length,0);
+  assert.equal(live([...prompted,ev('turn.end',-350,{status:'cancelled'}),...result(-200)]).agents.length,0);
+  const foreign = live([...prompted,...result(-200,'x','B'),...result(-150,'x','A','worker')]);
+  assert.deepEqual(foreign.agents.map(({session,agent}) => [session.id,agent.id]),[['A','worker'],['B','main']]);
+});
+
+test('a notification without a known pending tool ID remains a real wait', () => {
+  const hook = (hook_event_name, offset, extra = {}) => normalizeHook({
+    hook_event_name, session_id:'A', tool_name:'Read', ...extra,
+  },{now:now+offset});
+  const waiting = hook('PermissionRequest',-7000);
+  const notification = hook('Notification',-1000,{notification_type:'permission_prompt'});
+  const result = hook('PostToolUse',-200,{tool_use_id:'x'});
+  assert.equal(waiting[0].toolId,undefined);
+  assert.equal(live([ev('turn.start',-8000),...waiting,...notification,...result]).agents.length,0);
+  assert.equal(live([ev('turn.start',-8000),...notification,...result]).agents.length,0);
+});
+
 test('the complete roster outlives its map budget, expired scope and pin', () => {
   const count = MAP_LIMIT+5;
   const peers = Array.from({length:count},(_,i) => ev('turn.start',-i,{sessionId:String(i)}));
