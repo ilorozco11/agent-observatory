@@ -67,7 +67,7 @@ Tool statuses are `running`, `success`, `error`, `denied`, `cancelled`, and `unk
 
 `agent.modelActivity` is `null` until a request is observed. It then exposes `requestId`, `startedAt`, `endedAt`, `lastEventAt`, `model`, `active`, and `activeCount`. The displayed request is the most recently started active request, or the most recently observed request when none is active. These fields contain no streamed content or internal reasoning.
 
-- Both agents and sessions can report `tokens` (`input`, `output`, `cacheRead`, `cacheWrite`), `costUsd`, `costEstimated`, and `costIncomplete`. Usage updates are totals for their scope, not deltas. Never assign session totals to a child.
+- Both agents and sessions can report `tokens` (`input`, `output`, `cacheRead`, `cacheWrite`), `costUsd`, `costEstimated`, and `costIncomplete`. Usage updates are totals for their scope, not deltas. Never assign session totals to a child. Explicitly reported costs carry costEstimated: false; otherwise the value is an estimate. An unavailable cumulative transcript total has null token counters, not zero.
 - Only the session reports `contextPercent` and `rateLimits`. A limit can include `kind`, `percentUsed`, and `resetsAt`. Context occupancy is not cumulative token consumption.
 - An explicit `costUsd: null` clears a previous value. The native adapter suppresses cost when model pricing is unknown. An estimate is not an invoice.
 

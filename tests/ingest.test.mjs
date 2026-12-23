@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { normalizeHook, normalizeUsage, toolSummary, safeText } from '../plugin/lib/ingest.mjs';
-import { appendEvents, createEventReader } from '../plugin/lib/storage.mjs';
+import { appendEvents, createEventReader, keyFor, prepareHome } from '../plugin/lib/storage.mjs';
 import { mergeReportedUsage, sumReportedUsage, transcriptUsage } from '../plugin/lib/transcript.mjs';
 
 const base = { session_id: 'session/test', cwd: '/work/sample-app', agent_id: 'tester', tool_use_id: 'tool1', tool_name: 'Bash', tool_input: { command: 'curl -H "Authorization: Bearer SECRET" https://private.example', description: 'secret notes' } };
@@ -29,6 +29,9 @@ test('native metrics preserve absence and allow explicit metadata enrichment', (
   const [event] = normalizeUsage({ type: 'usage', sessionId: 's', costUsd: 1.2, contextPercent: 200 });
   assert.equal(event.tokens, undefined);
   assert.equal(event.contextPercent, 100);
+  assert.equal(event.costEstimated, true);
+  const [reported] = normalizeUsage({ type: 'usage', sessionId: 's', costUsd: 1.2, costEstimated: false });
+  assert.equal(reported.costEstimated, false);
   assert.equal(normalizeUsage({ type: 'usage', sessionId: 's', costUsd: null })[0].costUsd, null);
   assert.deepEqual(normalizeHook({ ...base, agent_id: undefined, hook_event_name: 'TeammateIdle', teammate_name: 'Other agent' }), []);
   assert.equal(normalizeUsage({ type: 'agent.metadata', sessionId: 's', agentId: 'a', parentId: 'main', name: 'Reader' })[0].parentId, 'main');
@@ -98,4 +101,90 @@ test('collector errors never block Claude or print hook decision JSON', () => {
   assert.equal(child.status, 0);
   assert.equal(child.stdout, '');
   assert.equal(child.stderr, '');
+});
+
+test('journal reader caps aggregate bytes and event counts and preserves exact record boundaries', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'bounded-journal-'));
+  try {
+    await prepareHome(home);
+    const row = id => JSON.stringify({id}) + '\n';
+    const a = row('a1') + row('a2') + row('a3');
+    const b = row('b1') + row('b2') + row('b3');
+    await writeFile(join(home, 'events', keyFor('a') + '.jsonl'), a);
+    await writeFile(join(home, 'events', keyFor('b') + '.jsonl'), b);
+    const read = createEventReader(home, { maxTotalBytes: 4 * Buffer.byteLength(row('a1')), maxEvents: 4 });
+    const result = await read();
+    assert.deepEqual(new Set(result.events.map(e => e.id)), new Set(['a2', 'a3', 'b2', 'b3']));
+    assert.ok(result.warnings.some(w => /giới hạn/.test(w)));
+    assert.equal((await read(result.revision)).unchanged, true);
+    const capped = await createEventReader(home, { maxEvents: 2 })();
+    assert.deepEqual(new Set(capped.events.map(e => e.id)), new Set(['a3', 'b3']));
+    const hugeLine = 'x'.repeat(100);
+    await writeFile(join(home, 'events', keyFor('a') + '.jsonl'), hugeLine);
+    const changed = await read(result.revision);
+    assert.equal(changed.unchanged, false);
+    assert.ok(changed.events.every(e => e.id.startsWith('b')));
+    assert.equal((await read(changed.revision)).unchanged, true);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test('oversized transcript record advances offset without exposing a false total', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'oversized-transcript-'));
+  const config = join(temp, 'claude');
+  const home = join(temp, 'data');
+  const project = join(config, 'projects', 'work');
+  await mkdir(project, {recursive:true});
+  const file = join(project, 'session.jsonl');
+  const raw = {session_id:'synthetic', transcript_path:file, hook_event_name:'PostToolUse'};
+  const row = JSON.stringify({type:'assistant',message:{id:'first',usage:{input_tokens:10,output_tokens:1}}}) + '\n';
+  const size = 8 * 1024 * 1024;
+  try {
+    await writeFile(file,row);
+    const options = {env:{CLAUDE_CONFIG_DIR:config},now:5_000};
+    const first = await transcriptUsage(raw,home,options);
+    assert.equal(first.tokens.input,10);
+    await writeFile(file, 'z'.repeat(size+1) + '\n' + row, {flag:'a'});
+    const partial = await transcriptUsage(raw,home,{...options,now:10_000});
+    assert.equal(partial.tokens.input,null);
+    const done = await transcriptUsage(raw,home,{...options,now:15_000});
+    assert.equal(done.tokens.input,null);
+    const cache = JSON.parse(await readFile(join(home,'usage',(await readdir(join(home,'usage'))).find(x=>x.endsWith('.json'))),'utf8'));
+    assert.equal(cache.incomplete,true);
+    assert.equal(cache.discarding,false);
+    assert.equal(cache.offset,Buffer.byteLength(row)*2+size+2);
+    assert.equal(Object.keys(cache.rows).length,1);
+    assert.ok(!JSON.stringify(cache).includes('zzzzz'));
+  } finally { await rm(temp,{recursive:true,force:true}); }
+});
+
+test('journal append reuses verified records; partial writes, regrowth and replacement remain correct', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'append-journal-'));
+  try {
+    await prepareHome(home);
+    const file = join(home,'events',keyFor('session')+'.jsonl');
+    const row = id => JSON.stringify({id}) + '\n';
+    await writeFile(file,row('original')+'{"id":"par');
+    const read = createEventReader(home,{maxEvents:3});
+    const first = await read();
+    assert.deepEqual(first.events.map(e=>e.id),['original']);
+    assert.ok(first.warnings.length);
+    await writeFile(file,'tial"}\n'+row('third'),{flag:'a'});
+    const second = await read(first.revision);
+    assert.deepEqual(second.events.map(e=>e.id),['original','partial','third']);
+    assert.equal(second.events[0],first.events[0],'existing prefix was not reparsed');
+    assert.equal(second.warnings.length,0);
+    await writeFile(file,row('fourth'),{flag:'a'});
+    const capped = await read(second.revision);
+    assert.deepEqual(capped.events.map(e=>e.id),['partial','third','fourth']);
+    assert.ok(capped.warnings.length);
+    await writeFile(file,row('long replacement that grows past previous bytes')+row('second replacement'));
+    const rewritten = await read(capped.revision);
+    assert.deepEqual(rewritten.events.map(e=>e.id),['long replacement that grows past previous bytes','second replacement']);
+    await writeFile(file,row('same inode but changed first record and larger than previous data')+row('third replacement')+row('more'));
+    const grown = await read(rewritten.revision);
+    assert.deepEqual(grown.events.map(e=>e.id),['same inode but changed first record and larger than previous data','third replacement','more']);
+    await rm(file);
+    await writeFile(file,row('new inode'));
+    assert.deepEqual((await read(grown.revision)).events.map(e=>e.id),['new inode']);
+  } finally { await rm(home,{recursive:true,force:true}); }
 });

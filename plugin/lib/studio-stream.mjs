@@ -16,7 +16,7 @@ export function createStudioStream(home, snapshot, { batchMs = 75, heartbeatMs =
   function sync(peer) {
     if (failed && !peer.error) {
       if (send(peer, SOURCE_ERROR)) peer.error = true;
-    } else if (frame && !failed && peer.frame !== frame) {
+    } else if (frame && !failed && (peer.error || peer.frame !== frame)) {
       if (send(peer, frame)) { peer.frame = frame; peer.error = false; }
     }
   }
@@ -95,4 +95,37 @@ export function createStudioStream(home, snapshot, { batchMs = 75, heartbeatMs =
       clients.clear();
     },
   };
+}
+
+// Legacy/demo streams remain periodic, but never enqueue frames behind a slow
+// peer. Drain resumes with the latest snapshot instead of replaying old ones.
+export function createPollingStream(res, snapshot, { intervalMs = 2000 } = {}) {
+  let busy = false, blocked = false, closed = false;
+  const active = () => !closed && !res.destroyed && !res.writableEnded;
+  function send(message) {
+    if (!active() || blocked) return;
+    blocked = !res.write(message);
+  }
+  async function push() {
+    if (!active() || busy || blocked) return;
+    busy = true;
+    try {
+      const state = await snapshot();
+      send(`event: snapshot\ndata: ${JSON.stringify(state)}\n\n`);
+    } catch {
+      send(SOURCE_ERROR);
+    } finally { busy = false; }
+  }
+  function drain() { blocked = false; void push(); }
+  res.on('drain', drain);
+  send('retry: 3000\n\n');
+  const timer = setInterval(push, intervalMs);
+  function close() {
+    closed = true;
+    clearInterval(timer);
+    res.off('drain', drain);
+  }
+  res.once('close', close);
+  void push();
+  return close;
 }
