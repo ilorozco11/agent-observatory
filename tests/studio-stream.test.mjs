@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { makeServer } from '../plugin/scripts/server.mjs';
 import { appendEvents, createEventReader, prepareHome } from '../plugin/lib/storage.mjs';
-import { createStudioStream } from '../plugin/lib/studio-stream.mjs';
+import { createStudioStream, createPollingStream } from '../plugin/lib/studio-stream.mjs';
 
 const startEvent = (id, at = Date.now()) => ({
   type: 'session.start', sessionId: id, agentId: 'main', project: 'Synthetic Studio', timestamp: new Date(at).toISOString(),
@@ -111,4 +111,72 @@ test('shared broker stays latest-only when one peer is backpressured', async () 
     assert.equal(slow.sent.length, 2);
     assert.match(slow.sent[1], /"n":3/);
   } finally { broker.close(); }
+});
+test('shared broker recovers from a source error even when the cached snapshot is identical', { timeout: 5000 }, async () => {
+  let trigger, failed = false, reads = 0;
+  const state = { generatedAt: 'same', n: 1 };
+  const watcher = new EventEmitter();
+  watcher.close = () => {};
+  const broker = createStudioStream('/synthetic', async () => {
+    reads++;
+    if (failed) throw Error('Synthetic source unavailable');
+    return state;
+  }, {
+    batchMs: 1, heartbeatMs: 60_000,
+    watchEvents: (_p, _o, callback) => { trigger = callback; return watcher; },
+  });
+  class Peer extends EventEmitter {
+    sent = [];
+    write(msg) { this.sent.push(msg); return true; }
+    end() { this.writableEnded = true; }
+  }
+  const peer = new Peer();
+  async function afterRead(n) {
+    while (reads < n) await wait(1);
+    await wait(1);
+  }
+  try {
+    broker.add(peer);
+    await afterRead(1);
+    const initial = peer.sent[1];
+    assert.match(initial, /^event: snapshot\n/);
+    failed = true;
+    trigger();
+    await afterRead(2);
+    assert.match(peer.sent[2], /^event: source-error\n/);
+    failed = false;
+    trigger();
+    await afterRead(3);
+    assert.equal(peer.sent[3], initial, 'recovery must resend the same frame');
+    trigger();
+    await afterRead(4);
+    assert.equal(peer.sent.length, 4, 'subsequent unchanged frames stay deduplicated');
+  } finally { broker.close(); }
+});
+
+test('periodic legacy polling does not buffer behind a slow peer', async () => {
+  class Peer extends EventEmitter {
+    sent = [];
+    ready = false;
+    write(message) { this.sent.push(message); return this.ready; }
+  }
+  const peer = new Peer();
+  let reads = 0, n = 1;
+  const stop = createPollingStream(peer, async () => { reads++; return {n}; }, {intervalMs: 5});
+  try {
+    await wait(30);
+    assert.equal(peer.sent.length, 1);
+    assert.equal(reads, 0);
+    n = 2;
+    peer.emit('drain');
+    await wait(30);
+    assert.equal(peer.sent.length, 2);
+    assert.match(peer.sent[1], /"n":2/);
+    assert.equal(reads, 1);
+    peer.ready = true;
+    n = 3;
+    peer.emit('drain');
+    await wait(1);
+    assert.match(peer.sent[2], /"n":3/);
+  } finally { stop(); }
 });

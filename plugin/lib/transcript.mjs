@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { keyFor, prepareHome } from './storage.mjs';
 
+const MAX_RECORD_BYTES = 8 * 1024 * 1024;
 const METRICS = { input: 'input_tokens', output: 'output_tokens', cacheRead: 'cache_read_input_tokens', cacheWrite: 'cache_creation_input_tokens' };
 export function mergeReportedUsage(rows, line) {
   const msg = line?.message;
@@ -65,32 +66,51 @@ export async function transcriptUsage(input, home, { now = Date.now(), env = pro
     if (!state || state.ino !== source.ino || state.offset > source.size) state = { ino: source.ino, offset: 0, pending: '', rows: {}, model: null, lastRead: 0 };
     const terminal = ['Stop', 'SubagentStop', 'SessionEnd'].includes(input.hook_event_name);
     if (!terminal && now - state.lastRead < 2500) return null;
-    const length = Math.min(source.size - state.offset, (terminal ? 64 : 8) * 1024 * 1024);
+    const length = Math.min(source.size - state.offset, terminal ? 8 * MAX_RECORD_BYTES : MAX_RECORD_BYTES);
     if (length <= 0) return null;
     const file = await open(actual, 'r');
     let buffer;
     try { buffer = Buffer.alloc(length); const r = await file.read(buffer, 0, length, state.offset); buffer = buffer.subarray(0, r.bytesRead); }
     finally { await file.close(); }
-    // Hold the bytes after the last newline. Do not persist raw transcript fragments.
-    const newline = buffer.lastIndexOf(10);
-    if (newline < 0) return null;
-    const lines = buffer.subarray(0, newline + 1).toString('utf8').split('\n');
-    for (const line of lines) {
-      if (!line) continue;
-      try {
-        const value = JSON.parse(line);
-        mergeReportedUsage(state.rows, value);
-        if (value.type === 'assistant' && typeof value.message?.model === 'string') state.model = value.message.model.slice(0, 100);
-      } catch { /* Incompatible/malformed lines do not become made-up token counts. */ }
+    // Large records cannot pin the read offset forever. Skip an over-limit
+    // record until its newline without retaining raw text. Once any record
+    // is skipped, cumulative usage is unavailable for this transcript.
+    let consumed = 0;
+    while (consumed < buffer.length) {
+      const newline = buffer.indexOf(10, consumed);
+      if (newline < 0) {
+        if (state.discarding || buffer.length - consumed >= MAX_RECORD_BYTES) {
+          state.discarding = true;
+          state.incomplete = true;
+          consumed = buffer.length;
+        }
+        break;
+      }
+      if (state.discarding || newline - consumed >= MAX_RECORD_BYTES) {
+        state.incomplete = true;
+        state.discarding = false;
+      } else if (newline > consumed) {
+        try {
+          const value = JSON.parse(buffer.subarray(consumed, newline).toString('utf8'));
+          mergeReportedUsage(state.rows, value);
+          if (value.type === 'assistant' && typeof value.message?.model === 'string') state.model = value.message.model.slice(0, 100);
+        } catch { /* Incompatible/malformed lines do not become made-up token counts. */ }
+      }
+      consumed = newline + 1;
     }
-    state.offset += newline + 1;
+    if (!consumed) return null;
+    state.offset += consumed;
     state.lastRead = now;
     const temp = cacheFile + `.${randomUUID()}.tmp`;
     await writeFile(temp, JSON.stringify(state), { mode: 0o600 });
     await rename(temp, cacheFile);
-    if (state.offset < source.size && source.size - state.offset > 1024) return null;
-    const tokens = sumReportedUsage(state.rows);
-    if (Object.values(tokens).every(v => v === null)) return null;
+    if (!state.incomplete && state.offset < source.size && source.size - state.offset > 1024) return null;
+    // Report explicit null counters to clear any previously reported total;
+    // a skipped assistant record may contain usage and cannot be inferred.
+    const tokens = state.incomplete
+      ? Object.fromEntries(Object.keys(METRICS).map(k => [k, null]))
+      : sumReportedUsage(state.rows);
+    if (!state.incomplete && Object.values(tokens).every(v => v === null)) return null;
     return { id: randomUUID(), type: 'usage', scope: 'agent', sessionId: input.session_id,
       agentId: input.agent_id || 'main', timestamp: new Date(now).toISOString(), model: state.model, tokens };
   } finally { await rmdir(lock).catch(() => {}); }

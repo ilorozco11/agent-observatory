@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createStudioStream } from '../lib/studio-stream.mjs';
+import { createStudioStream, createPollingStream } from '../lib/studio-stream.mjs';
 import { createEventReader, dataHome, serverPort, prepareHome } from '../lib/storage.mjs';
 import { reduceEvents } from '../lib/model.mjs';
 import { createDemoSnapshot } from '../lib/demo.mjs';
@@ -73,19 +73,10 @@ export function makeServer({ home = dataHome(), port = serverPort(), demo = fals
         res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
         if (req.method === 'HEAD') { res.end(); return; }
         if (!sample && url.searchParams.get('transport') === 'shared') { studioStream.add(res); return; }
-        res.write('retry: 3000\n\n');
-        let busy = false;
-        const push = async () => {
-          if (busy || res.destroyed) return;
-          busy = true;
-          try { res.write(`event: snapshot\ndata: ${JSON.stringify(await snapshot(sample))}\n\n`); }
-          catch { res.write('event: source-error\ndata: {"message":"Không đọc được dữ liệu cục bộ"}\n\n'); }
-          finally { busy = false; }
-        };
-        const timer = setInterval(push, 2000);
         streams.add(res);
-        req.on('close', () => { clearInterval(timer); streams.delete(res); });
-        await push(); return;
+        createPollingStream(res, () => snapshot(sample));
+        res.once('close', () => streams.delete(res));
+        return;
       }
       const assets = {
         '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/styles.css': 'styles.css',
