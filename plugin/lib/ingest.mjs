@@ -136,7 +136,8 @@ export function normalizeUsage(input, { now = Date.now() } = {}) {
     sessionId: input.sessionId.slice(0, 256), agentId: field(input.agentId), scope: input.scope === 'agent' ? 'agent' : 'session',
     model: field(input.model), ...(Object.keys(tokens).length ? { tokens } : {}),
     ...(Object.hasOwn(input, 'costUsd') ? { costUsd: num(input.costUsd) ?? null } : {}),
-    costEstimated: input.costEstimated !== false, costIncomplete: input.costIncomplete === true,
+    ...(Object.hasOwn(input, 'costUsd') || typeof input.costEstimated === 'boolean' ? { costEstimated: input.costEstimated !== false } : {}),
+    ...(Object.hasOwn(input, 'costUsd') || typeof input.costIncomplete === 'boolean' ? { costIncomplete: input.costIncomplete === true } : {}),
     ...(Object.hasOwn(input, 'contextPercent') ? { contextPercent: num(input.contextPercent) === undefined ? null : Math.min(100, input.contextPercent) } : {}),
     rateLimits: Array.isArray(input.rateLimits) ? input.rateLimits.slice(0, 10).map(l => ({ kind: field(l.kind), percentUsed: num(l.percentUsed), resetsAt: l.resetsAt })) : undefined,
   }];

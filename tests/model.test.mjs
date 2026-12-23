@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reduceEvents } from '../plugin/lib/model.mjs';
+import { normalizeUsage } from '../plugin/lib/ingest.mjs';
+import { reportedCost } from '../plugin/web/studio/live-model.mjs';
 import { createDemoEvents, createDemoSnapshot } from '../plugin/lib/demo.mjs';
 
 const NOW = Date.parse('2026-11-23T08:00:00Z');
@@ -284,4 +286,23 @@ test('demo is explicit, generated through the same reducer, and has truthful tim
     for (const tool of agent.tools) assert.ok(tool.durationMs === null || tool.durationMs >= 0);
     assert.ok(agent.tokens.input === null || agent.tokens.input >= 0);
   }
+});
+
+test('metadata-only usage never resets existing reported or incomplete costs', () => {
+  const start = event('s', 'session.start', 0);
+  const usage = (ms, details) => normalizeUsage({type:'usage', sessionId:'s1', ...details}, {now:NOW+ms})[0];
+  const metadata = usage(20, {model:'updated', tokens:{input:8}, contextPercent:17});
+  assert.equal(Object.hasOwn(metadata, 'costEstimated'), false);
+  assert.equal(Object.hasOwn(metadata, 'costIncomplete'), false);
+  const run = (cost, next = metadata) => reduceEvents([start,cost,next],{now:NOW+100}).sessions[0];
+  const reported = run(usage(10,{costUsd:1.2,costEstimated:false}));
+  assert.equal(reported.costEstimated,false);
+  assert.deepEqual(reportedCost(reported,'en-US'),{kind:'reported',value:'1.2 USD'});
+  const partial = run(usage(10,{costUsd:1.2,costIncomplete:true}));
+  assert.equal(partial.costIncomplete,true);
+  assert.deepEqual(reportedCost(partial,'en-US'),{kind:'partial',value:null});
+  const explicit = run(usage(10,{costUsd:1.2,costIncomplete:true}),usage(20,{costIncomplete:false,costEstimated:false}));
+  assert.deepEqual(reportedCost(explicit,'en-US'),{kind:'reported',value:'1.2 USD'});
+  const defaults = run(usage(10,{costUsd:1.2,costEstimated:false,costIncomplete:true}),usage(20,{costUsd:2}));
+  assert.deepEqual(reportedCost(defaults,'en-US'),{kind:'estimate',value:'2 USD'});
 });
