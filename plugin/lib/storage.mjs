@@ -70,10 +70,13 @@ export function createEventReader(home = dataHome(), {
       const length = Math.min(stats.size, maxFileBytes, Math.floor(bytesLeft / remaining));
       const eventLimit = Math.floor(eventsLeft / remaining);
       const signature = `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeMs}:${stats.ctimeMs}:${length}:${eventLimit}`;
-      if (cache.get(name)?.signature !== signature) {
+      const previous = cache.get(name);
+      if (previous?.signature !== signature) {
         let invalid = 0;
         let truncated = stats.size > length;
-        const parsed = [];
+        let parsed = [];
+        let prefixHash, completeBytes = 0, completeInvalid = 0;
+        const identity = `${stats.dev}:${stats.ino}`;
         const file = join(home, 'events', name);
         if (length > 0 && eventLimit > 0) {
           const fd = await open(file, 'r');
@@ -84,27 +87,56 @@ export function createEventReader(home = dataHome(), {
             const prefix = start > 0 ? 1 : 0;
             const buf = Buffer.alloc(length + prefix);
             const {bytesRead} = await fd.read(buf, 0, buf.length, start - prefix);
-            let text = buf.subarray(prefix, bytesRead).toString('utf8');
+            let data = buf.subarray(prefix, bytesRead);
             if (prefix && buf[0] !== 10) {
-              const newline = text.indexOf('\n');
-              text = newline === -1 ? '' : text.slice(newline + 1);
+              const newline = data.indexOf(10);
+              data = newline === -1 ? data.subarray(0, 0) : data.subarray(newline + 1);
             }
             // A partial append is never a complete normalized record.
-            if (text && !text.endsWith('\n')) {
-              text = text.slice(0, text.lastIndexOf('\n') + 1);
-              invalid++;
+            const boundary = data.lastIndexOf(10) + 1;
+            const partial = boundary !== data.length;
+            const complete = data.subarray(0, boundary);
+            const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+            // Verify the already parsed prefix against the bounded read.
+            // Stat/inode alone cannot detect truncate-and-regrow between
+            // snapshots. Only parse the appended complete records if the
+            // prefix matches exactly and no retention limit was crossed.
+            const append = !truncated && bytesRead === length &&
+              previous && !previous.truncated && previous.identity === identity &&
+              stats.size > previous.size && previous.completeBytes > 0 &&
+              previous.completeBytes <= boundary && previous.events.length <= eventLimit &&
+              hash(complete.subarray(0, previous.completeBytes)) === previous.prefixHash;
+            if (append) {
+              const added = [];
+              let bad = 0, overflow = false;
+              for (const line of complete.subarray(previous.completeBytes).toString('utf8').split('\n')) {
+                if (!line.trim()) continue;
+                if (previous.events.length + added.length === eventLimit) { overflow = true; break; }
+                try { added.push(JSON.parse(line)); } catch { bad++; }
+              }
+              if (!overflow) {
+                parsed = previous.events.concat(added);
+                completeInvalid = previous.completeInvalid + bad;
+              } else truncated = true;
             }
-            const lines = text.split('\n');
-            for (let i = lines.length - 1; i >= 0; i--) {
-              const line = lines[i];
-              if (!line.trim()) continue;
-              if (parsed.length === eventLimit) { truncated = true; break; }
-              try { parsed.push(JSON.parse(line)); } catch { invalid++; }
+            if (!append || truncated) {
+              const lines = complete.toString('utf8').split('\n');
+              for (let i = lines.length - 1; i >= 0; i--) {
+                const line = lines[i];
+                if (!line.trim()) continue;
+                if (parsed.length === eventLimit) { truncated = true; break; }
+                try { parsed.push(JSON.parse(line)); } catch { completeInvalid++; }
+              }
+              parsed.reverse();
             }
-            parsed.reverse();
+            invalid = completeInvalid + Number(partial);
+            if (!truncated && bytesRead === length) {
+              completeBytes = boundary;
+              prefixHash = hash(complete);
+            }
           } finally { await fd.close(); }
         } else if (stats.size) truncated = true;
-        cache.set(name, { signature, events: parsed, invalid, truncated });
+        cache.set(name, { signature, events: parsed, invalid, truncated, identity, size: stats.size, completeBytes, completeInvalid, prefixHash });
       }
       const item = cache.get(name);
       bytesLeft -= length;

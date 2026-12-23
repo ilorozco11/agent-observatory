@@ -156,3 +156,35 @@ test('oversized transcript record advances offset without exposing a false total
     assert.ok(!JSON.stringify(cache).includes('zzzzz'));
   } finally { await rm(temp,{recursive:true,force:true}); }
 });
+
+test('journal append reuses verified records; partial writes, regrowth and replacement remain correct', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'append-journal-'));
+  try {
+    await prepareHome(home);
+    const file = join(home,'events',keyFor('session')+'.jsonl');
+    const row = id => JSON.stringify({id}) + '\n';
+    await writeFile(file,row('original')+'{"id":"par');
+    const read = createEventReader(home,{maxEvents:3});
+    const first = await read();
+    assert.deepEqual(first.events.map(e=>e.id),['original']);
+    assert.ok(first.warnings.length);
+    await writeFile(file,'tial"}\n'+row('third'),{flag:'a'});
+    const second = await read(first.revision);
+    assert.deepEqual(second.events.map(e=>e.id),['original','partial','third']);
+    assert.equal(second.events[0],first.events[0],'existing prefix was not reparsed');
+    assert.equal(second.warnings.length,0);
+    await writeFile(file,row('fourth'),{flag:'a'});
+    const capped = await read(second.revision);
+    assert.deepEqual(capped.events.map(e=>e.id),['partial','third','fourth']);
+    assert.ok(capped.warnings.length);
+    await writeFile(file,row('long replacement that grows past previous bytes')+row('second replacement'));
+    const rewritten = await read(capped.revision);
+    assert.deepEqual(rewritten.events.map(e=>e.id),['long replacement that grows past previous bytes','second replacement']);
+    await writeFile(file,row('same inode but changed first record and larger than previous data')+row('third replacement')+row('more'));
+    const grown = await read(rewritten.revision);
+    assert.deepEqual(grown.events.map(e=>e.id),['same inode but changed first record and larger than previous data','third replacement','more']);
+    await rm(file);
+    await writeFile(file,row('new inode'));
+    assert.deepEqual((await read(grown.revision)).events.map(e=>e.id),['new inode']);
+  } finally { await rm(home,{recursive:true,force:true}); }
+});
